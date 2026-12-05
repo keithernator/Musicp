@@ -7,25 +7,25 @@ import com.example.model.StagePalette
 
 @Composable
 fun LyriPulseTheme(
-    palette: StagePalette = StagePalette.ELECTRIC_CYBER,
+    palette: StagePalette = StagePalette.PURE_WHITE,
     content: @Composable () -> Unit,
 ) {
   val stageColors = palette.toStageColors()
   val colorScheme =
       darkColorScheme(
           primary = stageColors.primary,
-          onPrimary = ObsidianVoid,
+          onPrimary = PureBlack,
           secondary = stageColors.secondary,
-          onSecondary = ObsidianVoid,
+          onSecondary = PureBlack,
           tertiary = stageColors.tertiary,
-          background = ObsidianVoid,
-          onBackground = TextPrimary,
-          surface = ObsidianSurface,
-          onSurface = TextPrimary,
-          surfaceVariant = ObsidianCard,
-          onSurfaceVariant = TextSecondary,
-          surfaceContainerHigh = ObsidianElevated,
-          outline = TextMuted,
+          background = PureBlack,
+          onBackground = WhiteGlow,
+          surface = CharcoalSurface,
+          onSurface = SilverText,
+          surfaceVariant = CharcoalCard,
+          onSurfaceVariant = GraySecondary,
+          surfaceContainerHigh = CharcoalElevated,
+          outline = GraphiteBorder,
       )
 
   MaterialTheme(

@@ -38,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -59,10 +58,11 @@ import com.example.model.LyricLine
 import com.example.model.MotionMode
 import com.example.model.PlayerConfig
 import com.example.model.TextEffectMode
+import com.example.ui.theme.CharcoalCard
+import com.example.ui.theme.GrayMuted
+import com.example.ui.theme.GraySecondary
 import com.example.ui.theme.StageColors
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WhiteGlow
 import com.example.ui.theme.toFontFamily
 import kotlin.math.PI
 import kotlin.math.cos
@@ -85,12 +85,13 @@ fun FloatingLyricsStage(
   var animClock by remember { mutableFloatStateOf(0f) }
 
   LaunchedEffect(isPlaying, config.motionIntensity) {
+    if (!isPlaying) return@LaunchedEffect
     var lastNs = 0L
     while (true) {
       withFrameNanos { now ->
         if (lastNs != 0L) {
           val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-          val speed = if (isPlaying) 1f + beatFrame.overall * 0.9f else 0.35f
+          val speed = 1f + beatFrame.overall * 0.9f
           animClock += dt * speed
         }
         lastNs = now
@@ -120,7 +121,6 @@ fun FloatingLyricsStage(
   if (lyrics.isEmpty()) {
     EmptyLyricsStagePrompt(
         beatImpulse = springImpulse,
-        stageColors = stageColors,
         onOpenLyricsEditor = onOpenLyricsEditor,
         modifier = modifier,
     )
@@ -128,7 +128,8 @@ fun FloatingLyricsStage(
   }
 
   val displayCenterIdx = if (activeIndex >= 0) activeIndex else 0
-  val visibleRange = ((displayCenterIdx - 2).coerceAtLeast(0))..((displayCenterIdx + 3).coerceAtMost(lyrics.lastIndex))
+  val visibleRange =
+      ((displayCenterIdx - 2).coerceAtLeast(0))..((displayCenterIdx + 3).coerceAtMost(lyrics.lastIndex))
 
   BoxWithConstraints(
       modifier = modifier.fillMaxSize(),
@@ -139,19 +140,15 @@ fun FloatingLyricsStage(
     val fontFamily = config.fontChoice.toFontFamily()
     val intensity = config.motionIntensity
 
+    val anchorIdx = if (activeIndex >= 0) activeIndex else 0
     visibleRange.forEach { lineIdx ->
       val line = lyrics[lineIdx]
-      val relOffset = lineIdx - activeIndex
+      val relOffset = lineIdx - anchorIdx
       val isActive = lineIdx == activeIndex
       val absDist = kotlin.math.abs(relOffset)
 
-      // Smooth animated vertical anchor
       val baseStepY = maxHeightPx * 0.125f
-      val targetY =
-          when {
-            activeIndex < 0 -> (lineIdx - 1) * baseStepY
-            else -> relOffset * baseStepY
-          }
+      val targetY = relOffset * baseStepY
       val animatedBaseY by
           animateFloatAsState(
               targetValue = targetY,
@@ -163,12 +160,11 @@ fun FloatingLyricsStage(
               label = "lineY_$lineIdx",
           )
 
-      // Compute floating motion offsets by MotionMode
       val seed = (lineIdx * 1.37f)
       var floatX = 0f
       var floatY = 0f
       var rotationDeg = 0f
-      var scale = if (isActive) 1.04f else (0.86f - absDist * 0.08f).coerceAtLeast(0.62f)
+      var scale = if (isActive) 1.05f else (0.84f - absDist * 0.08f).coerceAtLeast(0.60f)
 
       val scatterMultiplier = if (config.scatterAcrossScreen && !isActive) 1f else 0.25f
 
@@ -228,8 +224,8 @@ fun FloatingLyricsStage(
           when {
             isActive -> 1f
             activeIndex < 0 && lineIdx == 0 -> 0.85f
-            relOffset < 0 -> (0.38f - absDist * 0.10f).coerceAtLeast(0.14f)
-            else -> (0.58f - absDist * 0.14f).coerceAtLeast(0.16f)
+            relOffset < 0 -> (0.34f - absDist * 0.09f).coerceAtLeast(0.12f)
+            else -> (0.50f - absDist * 0.13f).coerceAtLeast(0.14f)
           }
       val animatedAlpha by
           animateFloatAsState(
@@ -304,9 +300,11 @@ private fun FloatingLyricLineContent(
     stageColors: StageColors,
     animClock: Float,
 ) {
-  val fontSize = if (isActive) config.fontSizeSp.sp else (config.fontSizeSp * 0.72f).coerceAtLeast(14f).sp
+  val fontSize =
+      if (isActive) config.fontSizeSp.sp else (config.fontSizeSp * 0.70f).coerceAtLeast(14f).sp
   val lineHeight = fontSize * 1.24f
   val fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+  val glowScale = config.whiteGlowIntensity
 
   val baseStyle =
       TextStyle(
@@ -320,13 +318,13 @@ private fun FloatingLyricLineContent(
   if (!isActive) {
     Text(
         text = text,
-        style = baseStyle.copy(color = TextSecondary),
+        style = baseStyle.copy(color = GraySecondary),
         textAlign = TextAlign.Center,
     )
     return
   }
 
-  // Wave Cascade splits active line into individually undulating words!
+  // Wave Cascade splits active line into individually undulating white-glow words
   if (config.motionMode == MotionMode.WAVE_CASCADE) {
     val words = remember(text) { text.split(" ").filter { it.isNotEmpty() } }
     val filledWordCount = (words.size * lineProgress).toInt()
@@ -343,16 +341,17 @@ private fun FloatingLyricLineContent(
         val wordColor =
             when (config.textEffectMode) {
               TextEffectMode.KARAOKE_SWEEP ->
-                  if (idx <= filledWordCount) stageColors.primary else TextPrimary.copy(alpha = 0.45f)
-              else -> TextPrimary
+                  if (idx <= filledWordCount) WhiteGlow else WhiteGlow.copy(alpha = 0.35f)
+              else -> WhiteGlow
             }
         val shadow =
-            if (config.textEffectMode == TextEffectMode.NEON_GLOW) {
+            if (config.textEffectMode == TextEffectMode.CLEAN_EDITORIAL) null
+            else {
               Shadow(
-                  color = stageColors.primary.copy(alpha = 0.7f + beatImpulse * 0.3f),
-                  blurRadius = 18f + beatImpulse * 20f,
+                  color = stageColors.primary.copy(alpha = (0.75f + beatImpulse * 0.25f).coerceIn(0f, 1f)),
+                  blurRadius = (18f + beatImpulse * 22f) * glowScale,
               )
-            } else null
+            }
         Text(
             text = word,
             style = baseStyle.copy(color = wordColor, shadow = shadow),
@@ -365,15 +364,15 @@ private fun FloatingLyricLineContent(
 
   when (config.textEffectMode) {
     TextEffectMode.NEON_GLOW -> {
-      val glowRadius = 16f + beatImpulse * 26f * config.motionIntensity
+      val glowRadius = (20f + beatImpulse * 28f * config.motionIntensity) * glowScale
       Text(
           text = text,
           style =
               baseStyle.copy(
-                  color = TextPrimary,
+                  color = WhiteGlow,
                   shadow =
                       Shadow(
-                          color = stageColors.primary.copy(alpha = 0.65f + beatImpulse * 0.35f),
+                          color = stageColors.primary.copy(alpha = (0.78f + beatImpulse * 0.22f).coerceIn(0f, 1f)),
                           blurRadius = glowRadius,
                       ),
               ),
@@ -387,17 +386,17 @@ private fun FloatingLyricLineContent(
           buildAnnotatedString {
             withStyle(
                 SpanStyle(
-                    color = stageColors.primary,
+                    color = WhiteGlow,
                     shadow =
                         Shadow(
-                            color = stageColors.primary.copy(alpha = 0.6f),
-                            blurRadius = 14f + beatImpulse * 12f,
+                            color = stageColors.primary.copy(alpha = 0.85f),
+                            blurRadius = (18f + beatImpulse * 16f) * glowScale,
                         ),
                 ),
             ) {
               append(text.substring(0, splitIdx))
             }
-            withStyle(SpanStyle(color = TextPrimary.copy(alpha = 0.48f))) {
+            withStyle(SpanStyle(color = GraySecondary.copy(alpha = 0.48f))) {
               append(text.substring(splitIdx))
             }
           }
@@ -409,23 +408,31 @@ private fun FloatingLyricLineContent(
     }
 
     TextEffectMode.CHROMATIC_SPLIT -> {
-      val splitPx = (3f + beatImpulse * 14f * config.motionIntensity)
+      val splitPx = (3f + beatImpulse * 12f * config.motionIntensity)
       Box(contentAlignment = Alignment.Center) {
         Text(
             text = text,
-            style = baseStyle.copy(color = stageColors.primary.copy(alpha = 0.55f)),
+            style = baseStyle.copy(color = Color.White.copy(alpha = 0.28f)),
             textAlign = TextAlign.Center,
             modifier = Modifier.graphicsLayer { translationX = -splitPx },
         )
         Text(
             text = text,
-            style = baseStyle.copy(color = stageColors.secondary.copy(alpha = 0.55f)),
+            style = baseStyle.copy(color = stageColors.secondary.copy(alpha = 0.28f)),
             textAlign = TextAlign.Center,
             modifier = Modifier.graphicsLayer { translationX = splitPx },
         )
         Text(
             text = text,
-            style = baseStyle.copy(color = TextPrimary),
+            style =
+                baseStyle.copy(
+                    color = WhiteGlow,
+                    shadow =
+                        Shadow(
+                            color = WhiteGlow.copy(alpha = 0.72f),
+                            blurRadius = (16f + beatImpulse * 16f) * glowScale,
+                        ),
+                ),
             textAlign = TextAlign.Center,
         )
       }
@@ -435,16 +442,20 @@ private fun FloatingLyricLineContent(
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = text,
-            style = baseStyle.copy(color = TextPrimary),
+            style =
+                baseStyle.copy(
+                    color = WhiteGlow,
+                    shadow = Shadow(color = WhiteGlow.copy(alpha = 0.35f), blurRadius = 8f * glowScale),
+                ),
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Box(
             modifier =
                 Modifier.fillMaxWidth((0.28f + lineProgress * 0.52f).coerceIn(0.2f, 0.85f))
-                    .height(3.dp)
+                    .height(2.5.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(stageColors.primary.copy(alpha = 0.85f)),
+                    .background(WhiteGlow.copy(alpha = 0.85f)),
         )
       }
     }
@@ -454,7 +465,6 @@ private fun FloatingLyricLineContent(
 @Composable
 private fun EmptyLyricsStagePrompt(
     beatImpulse: Float,
-    stageColors: StageColors,
     onOpenLyricsEditor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -466,7 +476,7 @@ private fun EmptyLyricsStagePrompt(
     Icon(
         imageVector = Icons.Rounded.MusicNote,
         contentDescription = "No lyrics attached",
-        tint = stageColors.primary,
+        tint = WhiteGlow,
         modifier =
             Modifier.size(56.dp).graphicsLayer {
               val s = 1f + beatImpulse * 0.22f
@@ -478,13 +488,13 @@ private fun EmptyLyricsStagePrompt(
     Text(
         text = "No Lyrics Attached Yet",
         style = MaterialTheme.typography.titleLarge,
-        color = TextPrimary,
+        color = WhiteGlow,
     )
     Spacer(modifier = Modifier.height(6.dp))
     Text(
         text = "Paste plain lyrics, import an .LRC file, or tap along to the beat to sync any track.",
         style = MaterialTheme.typography.bodyMedium,
-        color = TextMuted,
+        color = GrayMuted,
         textAlign = TextAlign.Center,
     )
     Spacer(modifier = Modifier.height(18.dp))
@@ -492,8 +502,8 @@ private fun EmptyLyricsStagePrompt(
         onClick = onOpenLyricsEditor,
         colors =
             ButtonDefaults.filledTonalButtonColors(
-                containerColor = stageColors.primary.copy(alpha = 0.22f),
-                contentColor = stageColors.primary,
+                containerColor = CharcoalCard,
+                contentColor = WhiteGlow,
             ),
         modifier = Modifier.testTag("empty_add_lyrics_button"),
     ) {

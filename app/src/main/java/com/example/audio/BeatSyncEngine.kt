@@ -3,7 +3,6 @@ package com.example.audio
 import android.media.audiofx.Visualizer
 import com.example.model.BeatBand
 import com.example.model.BeatFrame
-import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.log10
@@ -24,7 +23,8 @@ class BeatSyncEngine {
   private var liveFftBass = 0f
   private var liveFftMid = 0f
   private var liveFftTreble = 0f
-  private var liveFftBars = FloatArray(24)
+  private val liveFftBars = FloatArray(24)
+  private var magnitudesScratch = FloatArray(512)
   private var lastLiveFftTimestampMs = 0L
 
   private var rollingBandAverage = 0.15f
@@ -42,8 +42,11 @@ class BeatSyncEngine {
     release()
     try {
       val vis = Visualizer(audioSessionId)
-      val captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(512)
-      vis.captureSize = captureSize
+      val range = Visualizer.getCaptureSizeRange()
+      val minSize = range.getOrElse(0) { 128 }
+      val maxSize = range.getOrElse(1) { 1024 }
+      vis.captureSize = 512.coerceIn(minSize, maxSize)
+      val captureRate = (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(1000)
       vis.setDataCaptureListener(
           object : Visualizer.OnDataCaptureListener {
             override fun onWaveFormDataCapture(
@@ -61,7 +64,7 @@ class BeatSyncEngine {
               processFft(fft)
             }
           },
-          Visualizer.getMaxCaptureRate() / 2,
+          captureRate,
           false,
           true,
       )
@@ -77,14 +80,17 @@ class BeatSyncEngine {
     val numBins = fft.size / 2
     if (numBins <= 4) return
 
-    val magnitudes = FloatArray(numBins)
+    if (magnitudesScratch.size < numBins) {
+      magnitudesScratch = FloatArray(numBins)
+    }
+
     var totalEnergy = 0f
     for (k in 1 until numBins) {
       val real = fft[2 * k].toFloat()
       val imag = fft[2 * k + 1].toFloat()
       val mag = hypot(real, imag)
       val dbNorm = (log10(1f + mag) / 2.2f).coerceIn(0f, 1f)
-      magnitudes[k] = dbNorm
+      magnitudesScratch[k] = dbNorm
       totalEnergy += dbNorm
     }
 
@@ -92,29 +98,34 @@ class BeatSyncEngine {
       return
     }
 
-    // Bass: low bins, Mid: middle bins, Treble: upper bins
     val bassEnd = (numBins * 0.12f).toInt().coerceAtLeast(3)
     val midEnd = (numBins * 0.48f).toInt().coerceAtLeast(bassEnd + 2)
 
-    val bassAvg = (1 until bassEnd).map { magnitudes[it] }.average().toFloat()
-    val midAvg = (bassEnd until midEnd).map { magnitudes[it] }.average().toFloat()
-    val trebleAvg = (midEnd until numBins).map { magnitudes[it] }.average().toFloat()
+    var bassSum = 0f
+    for (i in 1 until bassEnd) bassSum += magnitudesScratch[i]
+    val bassAvg = bassSum / (bassEnd - 1).coerceAtLeast(1)
 
-    val bars = FloatArray(24)
+    var midSum = 0f
+    for (i in bassEnd until midEnd) midSum += magnitudesScratch[i]
+    val midAvg = midSum / (midEnd - bassEnd).coerceAtLeast(1)
+
+    var trebleSum = 0f
+    for (i in midEnd until numBins) trebleSum += magnitudesScratch[i]
+    val trebleAvg = trebleSum / (numBins - midEnd).coerceAtLeast(1)
+
     for (b in 0 until 24) {
       val startRatio = (b / 24f).pow(1.45f)
       val endRatio = ((b + 1) / 24f).pow(1.45f)
       val sIdx = (1 + (startRatio * (numBins - 2)).toInt()).coerceIn(1, numBins - 1)
       val eIdx = (1 + (endRatio * (numBins - 2)).toInt()).coerceIn(sIdx + 1, numBins)
       var sum = 0f
-      for (idx in sIdx until eIdx) sum += magnitudes[idx]
-      bars[b] = (sum / (eIdx - sIdx).coerceAtLeast(1)).coerceIn(0f, 1f)
+      for (idx in sIdx until eIdx) sum += magnitudesScratch[idx]
+      liveFftBars[b] = (sum / (eIdx - sIdx).coerceAtLeast(1)).coerceIn(0f, 1f)
     }
 
     liveFftBass = bassAvg.coerceIn(0f, 1f)
     liveFftMid = midAvg.coerceIn(0f, 1f)
     liveFftTreble = trebleAvg.coerceIn(0f, 1f)
-    liveFftBars = bars
     lastLiveFftTimestampMs = System.currentTimeMillis()
   }
 
@@ -126,29 +137,41 @@ class BeatSyncEngine {
       beatBand: BeatBand,
       sensitivity: Float,
   ) {
-    val effectiveBpm = (if (manualBpmOverride in 40..220) manualBpmOverride else trackBpm).coerceIn(40, 220)
+    val effectiveBpm =
+        (if (manualBpmOverride in 40..220) manualBpmOverride else trackBpm).coerceIn(40, 220)
+
     if (!isPlaying) {
-      currentBeatImpulse *= 0.85f
       val prev = _beatFrame.value
+      if (prev.overall < 0.005f && prev.beatImpulse < 0.005f && prev.effectiveBpm == effectiveBpm) {
+        return
+      }
+      currentBeatImpulse *= 0.82f
+      val decayedBars =
+          if (prev.spectrumBars.any { it > 0.005f }) {
+            prev.spectrumBars.map { if (it < 0.005f) 0f else it * 0.82f }
+          } else {
+            prev.spectrumBars
+          }
       _beatFrame.value =
           prev.copy(
-              bass = prev.bass * 0.86f,
-              mid = prev.mid * 0.86f,
-              treble = prev.treble * 0.86f,
-              overall = prev.overall * 0.86f,
-              beatImpulse = currentBeatImpulse,
-              spectrumBars = prev.spectrumBars.map { it * 0.85f },
+              bass = if (prev.bass < 0.005f) 0f else prev.bass * 0.82f,
+              mid = if (prev.mid < 0.005f) 0f else prev.mid * 0.82f,
+              treble = if (prev.treble < 0.005f) 0f else prev.treble * 0.82f,
+              overall = if (prev.overall < 0.005f) 0f else prev.overall * 0.82f,
+              beatImpulse = if (currentBeatImpulse < 0.005f) 0f else currentBeatImpulse,
+              spectrumBars = decayedBars,
               effectiveBpm = effectiveBpm,
           )
       return
     }
 
+    val safePosMs = positionMs.coerceAtLeast(0L)
     val now = System.currentTimeMillis()
     val hasFreshFft = (now - lastLiveFftTimestampMs) < 350L
 
-    // Compute BPM phase (0f..1f per beat)
     val beatDurationMs = 60_000f / effectiveBpm.toFloat()
-    val beatPhase = ((positionMs % beatDurationMs.toLong()).toFloat() / beatDurationMs).coerceIn(0f, 1f)
+    val beatDurationLong = beatDurationMs.toLong().coerceAtLeast(1L)
+    val beatPhase = ((safePosMs % beatDurationLong).toFloat() / beatDurationMs).coerceIn(0f, 1f)
     val tempoPulse = exp(-beatPhase * 4.5f)
 
     val bass: Float
@@ -160,13 +183,17 @@ class BeatSyncEngine {
       bass = (liveFftBass * sensitivity).coerceIn(0f, 1f)
       mid = (liveFftMid * sensitivity).coerceIn(0f, 1f)
       treble = (liveFftTreble * sensitivity).coerceIn(0f, 1f)
-      bars = liveFftBars.map { (it * sensitivity).coerceIn(0f, 1f) }
+      bars = List(24) { idx -> (liveFftBars[idx] * sensitivity).coerceIn(0f, 1f) }
     } else {
-      // Rhythmic Tempo Beat Sync fallback (ensures smooth motion even without Visualizer HAL)
-      val t = positionMs / 1000f
-      val eighthPhase = ((positionMs % (beatDurationMs * 0.5f).toLong()).toFloat() / (beatDurationMs * 0.5f))
+      val t = safePosMs / 1000f
+      val halfBeatLong = (beatDurationMs * 0.5f).toLong().coerceAtLeast(1L)
+      val eighthPhase = (safePosMs % halfBeatLong).toFloat() / (beatDurationMs * 0.5f)
       bass = (tempoPulse * 0.85f * sensitivity).coerceIn(0f, 1f)
-      mid = ((0.35f + 0.45f * sin(t * 3.1f) * 0.5f + 0.35f * tempoPulse) * sensitivity).coerceIn(0f, 1f)
+      mid =
+          ((0.35f + 0.45f * sin(t * 3.1f) * 0.5f + 0.35f * tempoPulse) * sensitivity).coerceIn(
+              0f,
+              1f,
+          )
       treble = ((exp(-eighthPhase * 5.0f) * 0.72f) * sensitivity).coerceIn(0f, 1f)
       bars =
           List(24) { idx ->
@@ -198,7 +225,8 @@ class BeatSyncEngine {
             targetEnergy > rollingBandAverage * 1.24f &&
             targetEnergy > 0.22f &&
             (now - lastBeatPeakMs) > minBeatIntervalMs
-    val triggeredByTempo = !hasFreshFft && beatPhase < 0.14f && (now - lastBeatPeakMs) > minBeatIntervalMs
+    val triggeredByTempo =
+        !hasFreshFft && beatPhase < 0.14f && (now - lastBeatPeakMs) > minBeatIntervalMs
 
     if (triggeredByFft || triggeredByTempo) {
       currentBeatImpulse = (0.72f + targetEnergy * 0.35f).coerceIn(0.65f, 1f)

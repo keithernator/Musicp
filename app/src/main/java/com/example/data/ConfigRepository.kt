@@ -41,12 +41,16 @@ class ConfigRepository(private val context: Context) {
     val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
     val BEAT_SENSITIVITY = floatPreferencesKey("beat_sensitivity")
     val MOTION_INTENSITY = floatPreferencesKey("motion_intensity")
+    val WHITE_GLOW_INTENSITY = floatPreferencesKey("white_glow_intensity")
     val LYRIC_OFFSET_MS = longPreferencesKey("lyric_offset_ms")
     val MANUAL_BPM = intPreferencesKey("manual_bpm")
     val SCATTER_SCREEN = booleanPreferencesKey("scatter_screen")
     val SHOW_VISUALIZER = booleanPreferencesKey("show_visualizer")
     val STAGE_FOCUS_MODE = booleanPreferencesKey("stage_focus_mode")
     val LOOP_TRACK = booleanPreferencesKey("loop_track")
+    val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
+    val OVERLAY_TOP_OFFSET_DP = floatPreferencesKey("overlay_top_offset_dp")
+    val OVERLAY_FONT_SIZE_SP = floatPreferencesKey("overlay_font_size_sp")
   }
 
   val configFlow: Flow<PlayerConfig> =
@@ -58,16 +62,20 @@ class ConfigRepository(private val context: Context) {
                 enumValueOrDefault(prefs[Keys.VISUALIZER_STYLE], VisualizerStyle.AURORA_RINGS),
             beatBand = enumValueOrDefault(prefs[Keys.BEAT_BAND], BeatBand.BASS),
             fontChoice = enumValueOrDefault(prefs[Keys.FONT_CHOICE], LyricFontChoice.SPACE_GROTESK),
-            palette = enumValueOrDefault(prefs[Keys.PALETTE], StagePalette.ELECTRIC_CYBER),
+            palette = enumValueOrDefault(prefs[Keys.PALETTE], StagePalette.PURE_WHITE),
             fontSizeSp = prefs[Keys.FONT_SIZE_SP] ?: 28f,
             beatSensitivity = prefs[Keys.BEAT_SENSITIVITY] ?: 1.15f,
-            motionIntensity = prefs[Keys.MOTION_INTENSITY] ?: 1.1f,
+            motionIntensity = prefs[Keys.MOTION_INTENSITY] ?: 1.15f,
+            whiteGlowIntensity = prefs[Keys.WHITE_GLOW_INTENSITY] ?: 1.25f,
             lyricOffsetMs = prefs[Keys.LYRIC_OFFSET_MS] ?: 0L,
             manualBpmOverride = prefs[Keys.MANUAL_BPM] ?: 0,
             scatterAcrossScreen = prefs[Keys.SCATTER_SCREEN] ?: true,
             showVisualizer = prefs[Keys.SHOW_VISUALIZER] ?: true,
             stageFocusMode = prefs[Keys.STAGE_FOCUS_MODE] ?: false,
             loopTrack = prefs[Keys.LOOP_TRACK] ?: true,
+            overlayEnabled = prefs[Keys.OVERLAY_ENABLED] ?: false,
+            overlayTopOffsetDp = prefs[Keys.OVERLAY_TOP_OFFSET_DP] ?: 28f,
+            overlayFontSizeSp = prefs[Keys.OVERLAY_FONT_SIZE_SP] ?: 19f,
         )
       }
 
@@ -82,12 +90,16 @@ class ConfigRepository(private val context: Context) {
       prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp
       prefs[Keys.BEAT_SENSITIVITY] = config.beatSensitivity
       prefs[Keys.MOTION_INTENSITY] = config.motionIntensity
+      prefs[Keys.WHITE_GLOW_INTENSITY] = config.whiteGlowIntensity
       prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs
       prefs[Keys.MANUAL_BPM] = config.manualBpmOverride
       prefs[Keys.SCATTER_SCREEN] = config.scatterAcrossScreen
       prefs[Keys.SHOW_VISUALIZER] = config.showVisualizer
       prefs[Keys.STAGE_FOCUS_MODE] = config.stageFocusMode
       prefs[Keys.LOOP_TRACK] = config.loopTrack
+      prefs[Keys.OVERLAY_ENABLED] = config.overlayEnabled
+      prefs[Keys.OVERLAY_TOP_OFFSET_DP] = config.overlayTopOffsetDp
+      prefs[Keys.OVERLAY_FONT_SIZE_SP] = config.overlayFontSizeSp
     }
   }
 
@@ -117,6 +129,7 @@ class ConfigRepository(private val context: Context) {
                       uriString = obj.getString("uriString"),
                       durationMs = durationMs,
                       bpm = obj.optInt("bpm", 120),
+                      artCachePath = obj.optString("artCachePath", "").ifEmpty { null },
                       rawLyricsText = rawLyrics,
                       lyrics = LyricsParser.parse(rawLyrics, durationMs),
                       isBuiltIn = false,
@@ -143,6 +156,9 @@ class ConfigRepository(private val context: Context) {
                 put("uriString", track.uriString)
                 put("durationMs", track.durationMs)
                 put("bpm", track.bpm)
+                if (!track.artCachePath.isNullOrEmpty()) {
+                  put("artCachePath", track.artCachePath)
+                }
                 put("rawLyricsText", track.rawLyricsText)
                 put("sourceLabel", track.sourceLabel)
               },

@@ -17,6 +17,7 @@ data class TrackItem(
     val bpm: Int = 120,
     @DrawableRes val coverResId: Int? = null,
     val embeddedArtBytes: ByteArray? = null,
+    val artCachePath: String? = null,
     val lyrics: List<LyricLine> = emptyList(),
     val rawLyricsText: String = "",
     val isBuiltIn: Boolean = false,
@@ -66,17 +67,17 @@ enum class MotionMode(val label: String, val description: String) {
 }
 
 enum class TextEffectMode(val label: String, val description: String) {
-  NEON_GLOW("Neon Glow", "Luminous aura blooming with beats"),
-  KARAOKE_SWEEP("Karaoke Sweep", "Real-time progressive word fill"),
-  CHROMATIC_SPLIT("Chromatic Split", "RGB echo burst on bass transients"),
-  CLEAN_EDITORIAL("Editorial Crisp", "High-contrast razor-sharp type"),
+  NEON_GLOW("White Glow", "Luminous white aura blooming with beats"),
+  KARAOKE_SWEEP("Karaoke Sweep", "Real-time progressive white word fill"),
+  CHROMATIC_SPLIT("Echo Split", "Layered silver ghost burst on transients"),
+  CLEAN_EDITORIAL("Editorial Crisp", "High-contrast razor-sharp white type"),
 }
 
 enum class VisualizerStyle(val label: String) {
-  AURORA_RINGS("Aurora Rings"),
+  AURORA_RINGS("Pulse Rings"),
   SPECTRUM_ARC("Spectrum Horizon"),
-  BEAT_PARTICLES("Beat Particles"),
-  AMBIENT_AURA("Ambient Aura"),
+  BEAT_PARTICLES("Beat Dust"),
+  AMBIENT_AURA("Soft Mist"),
 }
 
 enum class BeatBand(val label: String) {
@@ -94,10 +95,9 @@ enum class LyricFontChoice(val label: String) {
 }
 
 enum class StagePalette(val label: String) {
-  ELECTRIC_CYBER("Cyber Cyan"),
-  SOLAR_EMBER("Solar Ember"),
-  EMERALD_PULSE("Emerald Pulse"),
-  ROSE_NEON("Rose Violet"),
+  PURE_WHITE("Pure White"),
+  SILVER_MIST("Silver Mist"),
+  ASH_MONO("Ash Mono"),
 }
 
 data class PlayerConfig(
@@ -106,16 +106,20 @@ data class PlayerConfig(
     val visualizerStyle: VisualizerStyle = VisualizerStyle.AURORA_RINGS,
     val beatBand: BeatBand = BeatBand.BASS,
     val fontChoice: LyricFontChoice = LyricFontChoice.SPACE_GROTESK,
-    val palette: StagePalette = StagePalette.ELECTRIC_CYBER,
+    val palette: StagePalette = StagePalette.PURE_WHITE,
     val fontSizeSp: Float = 28f,
     val beatSensitivity: Float = 1.15f,
-    val motionIntensity: Float = 1.1f,
+    val motionIntensity: Float = 1.15f,
+    val whiteGlowIntensity: Float = 1.25f,
     val lyricOffsetMs: Long = 0L,
-    val manualBpmOverride: Int = 0, // 0 = Auto (track BPM)
+    val manualBpmOverride: Int = 0,
     val scatterAcrossScreen: Boolean = true,
     val showVisualizer: Boolean = true,
     val stageFocusMode: Boolean = false,
     val loopTrack: Boolean = true,
+    val overlayEnabled: Boolean = false,
+    val overlayTopOffsetDp: Float = 28f,
+    val overlayFontSizeSp: Float = 19f,
 )
 
 data class BeatFrame(

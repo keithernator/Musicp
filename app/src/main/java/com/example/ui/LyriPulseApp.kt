@@ -1,7 +1,10 @@
 package com.example.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,9 +21,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,28 +35,36 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,46 +73,72 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LyriPulseViewModel
+import com.example.model.TrackItem
 import com.example.ui.components.BeatVisualizerCanvas
 import com.example.ui.components.FloatingLyricsStage
 import com.example.ui.components.TrackArtwork
 import com.example.ui.screens.ConfigStudioSheet
-import com.example.ui.screens.LibrarySheet
 import com.example.ui.screens.LyricsEditorSheet
+import com.example.ui.screens.SearchLibraryScreen
 import com.example.ui.screens.formatMs
+import com.example.ui.theme.CharcoalCard
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.GraphiteBorder
+import com.example.ui.theme.GrayMuted
+import com.example.ui.theme.GraySecondary
 import com.example.ui.theme.LyriPulseTheme
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.PureBlack
+import com.example.ui.theme.SilverText
 import com.example.ui.theme.StageColors
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WhiteGlow
 import com.example.ui.theme.toStageColors
 import kotlinx.coroutines.delay
+
+enum class MinimalMenuTab {
+  HOME,
+  SEARCH,
+}
 
 @Composable
 fun LyriPulseApp(viewModel: LyriPulseViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
 
   val stageColors = uiState.config.palette.toStageColors()
 
+  var activeTab by remember { mutableStateOf(MinimalMenuTab.HOME) }
   var showConfigSheet by remember { mutableStateOf(false) }
-  var showLibrarySheet by remember { mutableStateOf(false) }
   var editingLyricsTrackIndex by remember { mutableStateOf<Int?>(null) }
+  var waitingForOverlayGrant by remember { mutableStateOf(false) }
 
-  // Runtime permission for real-time Visualizer FFT
+  // Refresh system overlay & audio permissions when returning from Android Settings
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshSystemPermissions()
+        if (waitingForOverlayGrant && Settings.canDrawOverlays(context)) {
+          waitingForOverlayGrant = false
+          viewModel.setOverlayEnabled(true)
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val audioPermissionLauncher =
       rememberLauncherForActivityResult(
           contract = ActivityResultContracts.RequestPermission(),
@@ -107,20 +146,20 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
         viewModel.updateRecordAudioPermission(granted)
       }
 
-  LaunchedEffect(Unit) {
-    val hasPerm =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-    viewModel.updateRecordAudioPermission(hasPerm)
-  }
-
-  // Zero-permission SAF Audio File Picker (supports any audio MIME)
-  val pickAudioLauncher =
+  val notificationPermissionLauncher =
       rememberLauncherForActivityResult(
-          contract = ActivityResultContracts.OpenDocument(),
-      ) { uri ->
-        if (uri != null) {
-          viewModel.importAudioUri(uri)
+          contract = ActivityResultContracts.RequestPermission(),
+      ) { _ ->
+      }
+
+  // Zero-permission multi-file SAF Audio Picker (single or multiple files)
+  val pickMultipleAudioLauncher =
+      rememberLauncherForActivityResult(
+          contract = ActivityResultContracts.OpenMultipleDocuments(),
+      ) { uris ->
+        if (uris.isNotEmpty()) {
+          viewModel.importAudioUris(uris)
+          activeTab = MinimalMenuTab.HOME
         }
       }
 
@@ -136,6 +175,30 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
         }
       }
 
+  val requestOverlayPermissionFlow = {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    waitingForOverlayGrant = true
+    val intent =
+        Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        )
+    context.startActivity(intent)
+  }
+
+  val handleOverlayToggle: (Boolean) -> Unit = { enable ->
+    if (enable && !Settings.canDrawOverlays(context)) {
+      requestOverlayPermissionFlow()
+    } else {
+      if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+      viewModel.setOverlayEnabled(enable)
+    }
+  }
+
   LaunchedEffect(uiState.statusToast) {
     if (uiState.statusToast != null) {
       delay(2600L)
@@ -143,159 +206,188 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
     }
   }
 
-  // Handle back button gracefully across overlays and focus mode
   BackHandler(
       enabled =
           showConfigSheet ||
-              showLibrarySheet ||
               editingLyricsTrackIndex != null ||
+              activeTab == MinimalMenuTab.SEARCH ||
               uiState.config.stageFocusMode,
   ) {
     when {
       editingLyricsTrackIndex != null -> editingLyricsTrackIndex = null
       showConfigSheet -> showConfigSheet = false
-      showLibrarySheet -> showLibrarySheet = false
+      activeTab == MinimalMenuTab.SEARCH -> activeTab = MinimalMenuTab.HOME
       uiState.config.stageFocusMode -> viewModel.updateConfig { it.copy(stageFocusMode = false) }
     }
   }
 
   LyriPulseTheme(palette = uiState.config.palette) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = ObsidianVoid,
-    ) {
-      Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Live Beat Visualizer Canvas Background
-        BeatVisualizerCanvas(
-            beatFrame = uiState.beatFrame,
-            visualizerStyle = uiState.config.visualizerStyle,
-            stageColors = stageColors,
-            motionIntensity = uiState.config.motionIntensity,
-            isPlaying = uiState.playback.isPlaying,
-            showVisualizer = uiState.config.showVisualizer,
-            modifier = Modifier.fillMaxSize(),
-        )
+    val currentTrack = uiState.currentTrack
+    val effectiveDurationMs =
+        when {
+          uiState.playback.durationMs > 0L -> uiState.playback.durationMs
+          (currentTrack?.durationMs ?: 0L) > 0L -> currentTrack!!.durationMs
+          else -> 1L
+        }
 
-        // 2. Main Foreground Stage Layout
-        val currentTrack = uiState.currentTrack
-        val effectiveDurationMs =
-            when {
-              uiState.playback.durationMs > 0L -> uiState.playback.durationMs
-              (currentTrack?.durationMs ?: 0L) > 0L -> currentTrack!!.durationMs
-              else -> 1L
-            }
-
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          // Top Header HUD
-          AnimatedVisibility(
-              visible = !uiState.config.stageFocusMode,
-              enter = fadeIn() + slideInVertically { -it / 2 },
-              exit = fadeOut() + slideOutVertically { -it / 2 },
-          ) {
-            StageTopBar(
-                track = currentTrack,
-                stageColors = stageColors,
-                beatImpulse = uiState.beatFrame.beatImpulse,
-                isLiveFft = uiState.beatFrame.isLiveFft,
-                effectiveBpm = uiState.beatFrame.effectiveBpm,
-                motionLabel = uiState.config.motionMode.label,
-                onOpenLibrary = { showLibrarySheet = true },
-                onImportAudio = { pickAudioLauncher.launch(arrayOf("audio/*")) },
-                onEnterFocusMode = { viewModel.updateConfig { it.copy(stageFocusMode = true) } },
+    Scaffold(
+        containerColor = PureBlack,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+          if (!uiState.config.stageFocusMode) {
+            MinimalMonochromeBottomBar(
+                activeTab = activeTab,
+                onSelectTab = { activeTab = it },
             )
           }
-
-          // Center Floating Lyrics Stage
-          Box(
-              modifier = Modifier.weight(1f).fillMaxWidth(),
-              contentAlignment = Alignment.Center,
-          ) {
-            FloatingLyricsStage(
-                lyrics = currentTrack?.lyrics.orEmpty(),
-                positionMs = uiState.playback.positionMs,
-                durationMs = effectiveDurationMs,
-                isPlaying = uiState.playback.isPlaying,
+        },
+    ) { innerPadding ->
+      Box(
+          modifier = Modifier.fillMaxSize().background(PureBlack).padding(innerPadding),
+      ) {
+        when (activeTab) {
+          MinimalMenuTab.HOME -> {
+            // Live Monochrome Beat Visualizer Canvas
+            BeatVisualizerCanvas(
                 beatFrame = uiState.beatFrame,
-                config = uiState.config,
+                visualizerStyle = uiState.config.visualizerStyle,
                 stageColors = stageColors,
-                onSeekToLine = { timestampMs -> viewModel.seekTo(timestampMs) },
-                onOpenLyricsEditor = {
-                  if (currentTrack != null) {
-                    editingLyricsTrackIndex = uiState.currentTrackIndex
-                  }
-                },
+                motionIntensity = uiState.config.motionIntensity,
+                isPlaying = uiState.playback.isPlaying,
+                showVisualizer = uiState.config.showVisualizer,
+                modifier = Modifier.fillMaxSize(),
             )
 
-            // Focus mode minimal restore pill in top-right
-            if (uiState.config.stageFocusMode) {
-              Row(
-                  modifier =
-                      Modifier.align(Alignment.TopEnd)
-                          .padding(16.dp)
-                          .clip(RoundedCornerShape(50))
-                          .background(ObsidianSurface.copy(alpha = 0.65f))
-                          .border(
-                              1.dp,
-                              Color.White.copy(alpha = 0.12f),
-                              RoundedCornerShape(50),
-                          )
-                          .clickable { viewModel.updateConfig { it.copy(stageFocusMode = false) } }
-                          .minimumInteractiveComponentSize()
-                          .padding(horizontal = 14.dp, vertical = 8.dp)
-                          .testTag("exit_focus_button"),
-                  verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .statusBarsPadding()
+                        .let { mod ->
+                          if (uiState.config.stageFocusMode) mod.navigationBarsPadding() else mod
+                        },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              AnimatedVisibility(
+                  visible = !uiState.config.stageFocusMode,
+                  enter = fadeIn() + slideInVertically { -it / 2 },
+                  exit = fadeOut() + slideOutVertically { -it / 2 },
               ) {
-                Icon(
-                    imageVector = Icons.Rounded.FullscreenExit,
-                    contentDescription = "Exit stage focus",
-                    tint = stageColors.primary,
-                    modifier = Modifier.size(18.dp),
+                MinimalTopBar(
+                    track = currentTrack,
+                    stageColors = stageColors,
+                    beatImpulse = uiState.beatFrame.beatImpulse,
+                    effectiveBpm = uiState.beatFrame.effectiveBpm,
+                    overlayActive = uiState.config.overlayEnabled && uiState.canDrawOverlays,
+                    onToggleOverlay = {
+                      handleOverlayToggle(!(uiState.config.overlayEnabled && uiState.canDrawOverlays))
+                    },
+                    onOpenConfig = { showConfigSheet = true },
+                    onEnterFocusMode = {
+                      viewModel.updateConfig { it.copy(stageFocusMode = true) }
+                    },
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Show Controls",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextPrimary,
+              }
+
+              Box(
+                  modifier = Modifier.weight(1f).fillMaxWidth(),
+                  contentAlignment = Alignment.Center,
+              ) {
+                FloatingLyricsStage(
+                    lyrics = currentTrack?.lyrics.orEmpty(),
+                    positionMs = uiState.playback.positionMs,
+                    durationMs = effectiveDurationMs,
+                    isPlaying = uiState.playback.isPlaying,
+                    beatFrame = uiState.beatFrame,
+                    config = uiState.config,
+                    stageColors = stageColors,
+                    onSeekToLine = { timestampMs -> viewModel.seekTo(timestampMs) },
+                    onOpenLyricsEditor = {
+                      if (currentTrack != null) {
+                        editingLyricsTrackIndex = uiState.currentTrackIndex
+                      }
+                    },
+                )
+
+                if (uiState.config.stageFocusMode) {
+                  Row(
+                      modifier =
+                          Modifier.align(Alignment.TopEnd)
+                              .padding(16.dp)
+                              .clip(RoundedCornerShape(50))
+                              .background(CharcoalSurface.copy(alpha = 0.85f))
+                              .border(1.dp, GraphiteBorder, RoundedCornerShape(50))
+                              .clickable {
+                                viewModel.updateConfig { it.copy(stageFocusMode = false) }
+                              }
+                              .minimumInteractiveComponentSize()
+                              .padding(horizontal = 14.dp, vertical = 8.dp)
+                              .testTag("exit_focus_button"),
+                      verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FullscreenExit,
+                        contentDescription = "Show controls",
+                        tint = WhiteGlow,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Show Menu",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = WhiteGlow,
+                    )
+                  }
+                }
+              }
+
+              AnimatedVisibility(
+                  visible = !uiState.config.stageFocusMode,
+                  enter = fadeIn() + slideInVertically { it / 2 },
+                  exit = fadeOut() + slideOutVertically { it / 2 },
+              ) {
+                MinimalPlaybackDeck(
+                    positionMs = uiState.playback.positionMs,
+                    durationMs = effectiveDurationMs,
+                    isPlaying = uiState.playback.isPlaying,
+                    isBuffering = uiState.playback.isBuffering,
+                    beatImpulse = uiState.beatFrame.beatImpulse,
+                    onSeekTo = viewModel::seekTo,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onPrevious = { viewModel.previousTrack(autoPlay = true) },
+                    onNext = { viewModel.nextTrack(autoPlay = true) },
+                    onOpenLyricsEditor = {
+                      if (currentTrack != null) {
+                        editingLyricsTrackIndex = uiState.currentTrackIndex
+                      }
+                    },
+                    onOpenConfig = { showConfigSheet = true },
                 )
               }
             }
           }
 
-          // Bottom Transport & Studio Dock
-          AnimatedVisibility(
-              visible = !uiState.config.stageFocusMode,
-              enter = fadeIn() + slideInVertically { it / 2 },
-              exit = fadeOut() + slideOutVertically { it / 2 },
-          ) {
-            StageBottomDeck(
-                positionMs = uiState.playback.positionMs,
-                durationMs = effectiveDurationMs,
-                isPlaying = uiState.playback.isPlaying,
-                isBuffering = uiState.playback.isBuffering,
-                beatImpulse = uiState.beatFrame.beatImpulse,
+          MinimalMenuTab.SEARCH -> {
+            SearchLibraryScreen(
+                tracks = uiState.tracks,
+                currentTrackIndex = uiState.currentTrackIndex,
                 stageColors = stageColors,
-                onSeekTo = viewModel::seekTo,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onPrevious = { viewModel.previousTrack(autoPlay = true) },
-                onNext = { viewModel.nextTrack(autoPlay = true) },
-                onOpenConfig = { showConfigSheet = true },
-                onOpenLyricsEditor = {
-                  if (currentTrack != null) {
-                    editingLyricsTrackIndex = uiState.currentTrackIndex
-                  }
+                onSelectTrack = { idx ->
+                  viewModel.selectTrack(idx, autoPlay = true)
+                  activeTab = MinimalMenuTab.HOME
                 },
-                onOpenLibrary = { showLibrarySheet = true },
+                onPickMultipleAudioFiles = { pickMultipleAudioLauncher.launch(arrayOf("audio/*")) },
+                onAddStreamUrl = { title, artist, url, bpm, lyrics ->
+                  viewModel.addStreamUrl(title, artist, url, bpm, lyrics)
+                  activeTab = MinimalMenuTab.HOME
+                },
+                onEditTrackLyrics = { idx -> editingLyricsTrackIndex = idx },
+                onDeleteTrack = viewModel::removeCustomTrack,
+                modifier = Modifier.statusBarsPadding(),
             )
           }
         }
 
-        // Error or Toast Feedback Banner
+        // Feedback Snackbar
         val activeError = uiState.playback.errorMessage
         val activeToast = uiState.statusToast
         if (activeError != null || activeToast != null) {
@@ -303,13 +395,13 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
               modifier =
                   Modifier.align(Alignment.TopCenter)
                       .statusBarsPadding()
-                      .padding(horizontal = 16.dp, vertical = 72.dp),
-              containerColor = ObsidianCard,
-              contentColor = TextPrimary,
+                      .padding(horizontal = 16.dp, vertical = 70.dp),
+              containerColor = CharcoalElevated,
+              contentColor = WhiteGlow,
               action = {
                 if (activeError != null) {
                   TextButton(onClick = viewModel::clearPlaybackError) {
-                    Text("Dismiss", color = stageColors.primary)
+                    Text("Dismiss", color = WhiteGlow)
                   }
                 }
               },
@@ -318,15 +410,18 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
           }
         }
 
-        // Sheets
+        // FX & Overlay Config Studio Sheet
         if (showConfigSheet) {
           ConfigStudioSheet(
               config = uiState.config,
               stageColors = stageColors,
               hasRecordAudioPermission = uiState.hasRecordAudioPermission,
+              canDrawOverlays = uiState.canDrawOverlays,
               isLiveFftActive = uiState.beatFrame.isLiveFft,
               effectiveBpm = uiState.beatFrame.effectiveBpm,
               onUpdateConfig = viewModel::updateConfig,
+              onToggleOverlay = handleOverlayToggle,
+              onRequestOverlayPermission = requestOverlayPermissionFlow,
               onRequestRecordPermission = {
                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
               },
@@ -334,23 +429,7 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
           )
         }
 
-        if (showLibrarySheet) {
-          LibrarySheet(
-              tracks = uiState.tracks,
-              currentTrackIndex = uiState.currentTrackIndex,
-              stageColors = stageColors,
-              onSelectTrack = { idx -> viewModel.selectTrack(idx, autoPlay = true) },
-              onPickLocalAudio = { pickAudioLauncher.launch(arrayOf("audio/*")) },
-              onAddStreamUrl = viewModel::addStreamUrl,
-              onEditTrackLyrics = { idx ->
-                showLibrarySheet = false
-                editingLyricsTrackIndex = idx
-              },
-              onDeleteTrack = viewModel::removeCustomTrack,
-              onDismiss = { showLibrarySheet = false },
-          )
-        }
-
+        // Lyrics & Tap-to-Sync Editor Sheet
         val editTrack = editingLyricsTrackIndex?.let { uiState.tracks.getOrNull(it) }
         if (editTrack != null) {
           LyricsEditorSheet(
@@ -379,15 +458,76 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
 }
 
 @Composable
-private fun StageTopBar(
-    track: com.example.model.TrackItem?,
+private fun MinimalMonochromeBottomBar(
+    activeTab: MinimalMenuTab,
+    onSelectTab: (MinimalMenuTab) -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxWidth().background(CharcoalSurface)) {
+    HorizontalDivider(thickness = 1.dp, color = GraphiteBorder)
+    NavigationBar(
+        containerColor = CharcoalSurface,
+        contentColor = WhiteGlow,
+        tonalElevation = 0.dp,
+        windowInsets = WindowInsets.navigationBars,
+    ) {
+      NavigationBarItem(
+          selected = activeTab == MinimalMenuTab.HOME,
+          onClick = { onSelectTab(MinimalMenuTab.HOME) },
+          icon = {
+            Icon(
+                imageVector =
+                    if (activeTab == MinimalMenuTab.HOME) Icons.Rounded.Home
+                    else Icons.Outlined.Home,
+                contentDescription = "Home",
+            )
+          },
+          label = { Text("Home") },
+          colors =
+              NavigationBarItemDefaults.colors(
+                  selectedIconColor = PureBlack,
+                  selectedTextColor = WhiteGlow,
+                  indicatorColor = WhiteGlow,
+                  unselectedIconColor = GrayMuted,
+                  unselectedTextColor = GrayMuted,
+              ),
+          modifier = Modifier.testTag("nav_home_button"),
+      )
+
+      NavigationBarItem(
+          selected = activeTab == MinimalMenuTab.SEARCH,
+          onClick = { onSelectTab(MinimalMenuTab.SEARCH) },
+          icon = {
+            Icon(
+                imageVector =
+                    if (activeTab == MinimalMenuTab.SEARCH) Icons.Rounded.Search
+                    else Icons.Outlined.Search,
+                contentDescription = "Search",
+            )
+          },
+          label = { Text("Search") },
+          colors =
+              NavigationBarItemDefaults.colors(
+                  selectedIconColor = PureBlack,
+                  selectedTextColor = WhiteGlow,
+                  indicatorColor = WhiteGlow,
+                  unselectedIconColor = GrayMuted,
+                  unselectedTextColor = GrayMuted,
+              ),
+          modifier = Modifier.testTag("nav_search_button"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun MinimalTopBar(
+    track: TrackItem?,
     stageColors: StageColors,
     beatImpulse: Float,
-    isLiveFft: Boolean,
     effectiveBpm: Int,
-    motionLabel: String,
-    onOpenLibrary: () -> Unit,
-    onImportAudio: () -> Unit,
+    overlayActive: Boolean,
+    onToggleOverlay: () -> Unit,
+    onOpenConfig: () -> Unit,
     onEnterFocusMode: () -> Unit,
 ) {
   Row(
@@ -395,67 +535,78 @@ private fun StageTopBar(
           Modifier.fillMaxWidth()
               .widthIn(max = 720.dp)
               .padding(horizontal = 16.dp, vertical = 10.dp)
-              .clip(RoundedCornerShape(22.dp))
-              .background(ObsidianSurface.copy(alpha = 0.72f))
-              .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
-              .padding(horizontal = 12.dp, vertical = 10.dp),
+              .clip(RoundedCornerShape(18.dp))
+              .background(CharcoalSurface.copy(alpha = 0.85f))
+              .border(1.dp, GraphiteBorder, RoundedCornerShape(18.dp))
+              .padding(horizontal = 12.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
     TrackArtwork(
         track = track,
         stageColors = stageColors,
-        size = 46.dp,
-        cornerRadius = 12.dp,
+        size = 42.dp,
+        cornerRadius = 10.dp,
         modifier =
-            Modifier.clickable(onClick = onOpenLibrary)
-                .graphicsLayer {
-                  val s = 1f + beatImpulse * 0.06f
-                  scaleX = s
-                  scaleY = s
-                },
+            Modifier.graphicsLayer {
+              val s = 1f + beatImpulse * 0.05f
+              scaleX = s
+              scaleY = s
+            },
     )
 
-    Spacer(modifier = Modifier.width(12.dp))
+    Spacer(modifier = Modifier.width(10.dp))
 
-    Column(modifier = Modifier.weight(1f).clickable(onClick = onOpenLibrary)) {
+    Column(modifier = Modifier.weight(1f)) {
       Text(
           text = track?.title ?: "Select a Track",
           style = MaterialTheme.typography.titleMedium,
-          color = TextPrimary,
+          color = WhiteGlow,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
       )
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier =
-                Modifier.size(7.dp)
-                    .graphicsLayer {
-                      val s = 1f + beatImpulse * 0.6f
-                      scaleX = s
-                      scaleY = s
-                    }
-                    .clip(CircleShape)
-                    .background(if (isLiveFft) stageColors.primary else stageColors.secondary),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = "${track?.artist ?: "LyriPulse"} • $effectiveBpm BPM • $motionLabel",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-      }
+      Text(
+          text = "${track?.artist ?: "LyriPulse"} • $effectiveBpm BPM",
+          style = MaterialTheme.typography.bodyMedium,
+          color = GraySecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    // Universal Display Over Apps Pill
+    Row(
+        modifier =
+            Modifier.clip(RoundedCornerShape(12.dp))
+                .background(if (overlayActive) WhiteGlow else CharcoalCard)
+                .border(1.dp, if (overlayActive) WhiteGlow else GraphiteBorder, RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggleOverlay)
+                .minimumInteractiveComponentSize()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag("top_overlay_toggle_button"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+          imageVector = Icons.Rounded.Layers,
+          contentDescription = "Display lyrics over apps",
+          tint = if (overlayActive) PureBlack else SilverText,
+          modifier = Modifier.size(16.dp),
+      )
+      Spacer(modifier = Modifier.width(4.dp))
+      Text(
+          text = if (overlayActive) "Over Apps" else "Float",
+          style = MaterialTheme.typography.labelSmall,
+          color = if (overlayActive) PureBlack else SilverText,
+      )
     }
 
     IconButton(
-        onClick = onImportAudio,
-        modifier = Modifier.testTag("top_import_audio_button"),
+        onClick = onOpenConfig,
+        modifier = Modifier.testTag("top_config_button"),
     ) {
       Icon(
-          imageVector = Icons.Rounded.AudioFile,
-          contentDescription = "Pick any audio file",
-          tint = stageColors.primary,
+          imageVector = Icons.Rounded.Tune,
+          contentDescription = "FX and overlay settings",
+          tint = SilverText,
       )
     }
 
@@ -466,39 +617,36 @@ private fun StageTopBar(
       Icon(
           imageVector = Icons.Rounded.Fullscreen,
           contentDescription = "Stage focus mode",
-          tint = TextSecondary,
+          tint = GraySecondary,
       )
     }
   }
 }
 
 @Composable
-private fun StageBottomDeck(
+private fun MinimalPlaybackDeck(
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
     isBuffering: Boolean,
     beatImpulse: Float,
-    stageColors: StageColors,
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onOpenConfig: () -> Unit,
     onOpenLyricsEditor: () -> Unit,
-    onOpenLibrary: () -> Unit,
+    onOpenConfig: () -> Unit,
 ) {
   Column(
       modifier =
           Modifier.fillMaxWidth()
               .widthIn(max = 640.dp)
-              .padding(horizontal = 16.dp, vertical = 12.dp)
-              .clip(RoundedCornerShape(26.dp))
-              .background(ObsidianSurface.copy(alpha = 0.80f))
-              .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(26.dp))
-              .padding(horizontal = 18.dp, vertical = 12.dp),
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .background(CharcoalSurface.copy(alpha = 0.88f))
+              .border(1.dp, GraphiteBorder, RoundedCornerShape(22.dp))
+              .padding(horizontal = 16.dp, vertical = 10.dp),
   ) {
-    // Timeline slider
     val safeDuration = durationMs.coerceAtLeast(1L)
     val sliderFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     Slider(
@@ -506,11 +654,11 @@ private fun StageBottomDeck(
         onValueChange = { f -> onSeekTo((f * safeDuration).toLong()) },
         colors =
             SliderDefaults.colors(
-                thumbColor = stageColors.primary,
-                activeTrackColor = stageColors.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                thumbColor = WhiteGlow,
+                activeTrackColor = WhiteGlow,
+                inactiveTrackColor = CharcoalElevated,
             ),
-        modifier = Modifier.fillMaxWidth().height(28.dp).testTag("seek_slider"),
+        modifier = Modifier.fillMaxWidth().height(26.dp).testTag("seek_slider"),
     )
 
     Row(
@@ -520,31 +668,30 @@ private fun StageBottomDeck(
       Text(
           text = formatMs(positionMs),
           style = MaterialTheme.typography.labelSmall,
-          color = TextSecondary,
+          color = GraySecondary,
       )
       Text(
           text = formatMs(durationMs),
           style = MaterialTheme.typography.labelSmall,
-          color = TextMuted,
+          color = GrayMuted,
       )
     }
 
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(4.dp))
 
-    // Transport Controls
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
       IconButton(
-          onClick = onOpenLibrary,
-          modifier = Modifier.size(48.dp).testTag("open_library_button"),
+          onClick = onOpenLyricsEditor,
+          modifier = Modifier.size(48.dp).testTag("open_lyrics_editor_button"),
       ) {
         Icon(
-            imageVector = Icons.Rounded.LibraryMusic,
-            contentDescription = "Open library",
-            tint = TextSecondary,
+            imageVector = Icons.Rounded.EditNote,
+            contentDescription = "Edit or sync lyrics",
+            tint = GraySecondary,
         )
       }
 
@@ -555,40 +702,37 @@ private fun StageBottomDeck(
         Icon(
             imageVector = Icons.Rounded.SkipPrevious,
             contentDescription = "Previous track",
-            tint = TextPrimary,
-            modifier = Modifier.size(30.dp),
+            tint = WhiteGlow,
+            modifier = Modifier.size(28.dp),
         )
       }
 
-      // Pulsing Play/Pause Orb
       Box(
           modifier =
-              Modifier.size(60.dp)
+              Modifier.size(56.dp)
                   .graphicsLayer {
-                    val s = 1f + beatImpulse * 0.11f
+                    val s = 1f + beatImpulse * 0.10f
                     scaleX = s
                     scaleY = s
                   }
                   .clip(CircleShape)
-                  .background(
-                      Brush.linearGradient(listOf(stageColors.primary, stageColors.secondary)),
-                  )
+                  .background(WhiteGlow)
                   .clickable(onClick = onTogglePlayPause)
                   .testTag("play_pause_button"),
           contentAlignment = Alignment.Center,
       ) {
         if (isBuffering) {
           CircularProgressIndicator(
-              color = ObsidianVoid,
+              color = PureBlack,
               strokeWidth = 2.5.dp,
-              modifier = Modifier.size(24.dp),
+              modifier = Modifier.size(22.dp),
           )
         } else {
           Icon(
               imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
               contentDescription = if (isPlaying) "Pause" else "Play",
-              tint = ObsidianVoid,
-              modifier = Modifier.size(32.dp),
+              tint = PureBlack,
+              modifier = Modifier.size(30.dp),
           )
         }
       }
@@ -600,8 +744,8 @@ private fun StageBottomDeck(
         Icon(
             imageVector = Icons.Rounded.SkipNext,
             contentDescription = "Next track",
-            tint = TextPrimary,
-            modifier = Modifier.size(30.dp),
+            tint = WhiteGlow,
+            modifier = Modifier.size(28.dp),
         )
       }
 
@@ -611,65 +755,10 @@ private fun StageBottomDeck(
       ) {
         Icon(
             imageVector = Icons.Rounded.Tune,
-            contentDescription = "FX and beat configurations",
-            tint = stageColors.primary,
+            contentDescription = "FX and overlay studio",
+            tint = GraySecondary,
         )
       }
     }
-
-    Spacer(modifier = Modifier.height(6.dp))
-
-    // Quick Bottom Utility Pills
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      QuickDeckPill(
-          icon = Icons.Rounded.Tune,
-          label = "FX & Beat Studio",
-          tint = stageColors.primary,
-          onClick = onOpenConfig,
-          modifier = Modifier.weight(1f).testTag("pill_fx_studio"),
-      )
-      QuickDeckPill(
-          icon = Icons.Rounded.EditNote,
-          label = "Lyrics & Tap-Sync",
-          tint = stageColors.secondary,
-          onClick = onOpenLyricsEditor,
-          modifier = Modifier.weight(1f).testTag("pill_lyrics_sync"),
-      )
-    }
-  }
-}
-
-@Composable
-private fun QuickDeckPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-  Row(
-      modifier =
-          modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(ObsidianCard.copy(alpha = 0.85f))
-              .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
-              .clickable(onClick = onClick)
-              .minimumInteractiveComponentSize()
-              .padding(horizontal = 10.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.Center,
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-    Spacer(modifier = Modifier.width(6.dp))
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        color = TextPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
   }
 }

@@ -3,13 +3,25 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 import com.example.model.StagePalette
 
-val ObsidianVoid = Color(0xFF07080F)
-val ObsidianSurface = Color(0xFF101322)
-val ObsidianCard = Color(0xFF171B2E)
-val ObsidianElevated = Color(0xFF212640)
-val TextPrimary = Color(0xFFF6F7FC)
-val TextSecondary = Color(0xFFA7B0CC)
-val TextMuted = Color(0xFF6B7394)
+val PureBlack = Color(0xFF000000)
+val CharcoalSurface = Color(0xFF101012)
+val CharcoalCard = Color(0xFF18181C)
+val CharcoalElevated = Color(0xFF232329)
+val GraphiteBorder = Color(0xFF2E2E36)
+
+val WhiteGlow = Color(0xFFFFFFFF)
+val SilverText = Color(0xFFE4E4EA)
+val GraySecondary = Color(0xFF9A9AA4)
+val GrayMuted = Color(0xFF666670)
+
+// Aliases kept clean for consistent monochrome references
+val ObsidianVoid = PureBlack
+val ObsidianSurface = CharcoalSurface
+val ObsidianCard = CharcoalCard
+val ObsidianElevated = CharcoalElevated
+val TextPrimary = WhiteGlow
+val TextSecondary = GraySecondary
+val TextMuted = GrayMuted
 
 data class StageColors(
     val primary: Color,
@@ -20,32 +32,25 @@ data class StageColors(
 
 fun StagePalette.toStageColors(): StageColors =
     when (this) {
-      StagePalette.ELECTRIC_CYBER ->
+      StagePalette.PURE_WHITE ->
           StageColors(
-              primary = Color(0xFF22F0FF),
-              secondary = Color(0xFFE040FB),
-              tertiary = Color(0xFF6C63FF),
-              deepGlow = Color(0xFF0D1E3A),
+              primary = Color(0xFFFFFFFF),
+              secondary = Color(0xFFD0D0D8),
+              tertiary = Color(0xFF8E8E98),
+              deepGlow = Color(0xFF16161A),
           )
-      StagePalette.SOLAR_EMBER ->
+      StagePalette.SILVER_MIST ->
           StageColors(
-              primary = Color(0xFFFFB347),
-              secondary = Color(0xFFFF3D71),
-              tertiary = Color(0xFFFF7A00),
-              deepGlow = Color(0xFF2E1216),
+              primary = Color(0xFFF2F3F7),
+              secondary = Color(0xFFB8BAC4),
+              tertiary = Color(0xFF767884),
+              deepGlow = Color(0xFF141418),
           )
-      StagePalette.EMERALD_PULSE ->
+      StagePalette.ASH_MONO ->
           StageColors(
-              primary = Color(0xFF00F5A0),
-              secondary = Color(0xFF00D9F5),
-              tertiary = Color(0xFF7B61FF),
-              deepGlow = Color(0xFF0A2923),
-          )
-      StagePalette.ROSE_NEON ->
-          StageColors(
-              primary = Color(0xFFFF6EC7),
-              secondary = Color(0xFF9D4EDD),
-              tertiary = Color(0xFF4CC9F0),
-              deepGlow = Color(0xFF2B1033),
+              primary = Color(0xFFE6E6EA),
+              secondary = Color(0xFF9E9EA8),
+              tertiary = Color(0xFF5A5A64),
+              deepGlow = Color(0xFF101012),
           )
     }

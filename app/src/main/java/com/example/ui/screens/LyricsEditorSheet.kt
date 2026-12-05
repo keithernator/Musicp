@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
@@ -58,13 +59,16 @@ import androidx.compose.ui.unit.dp
 import com.example.lyrics.LyricsParser
 import com.example.model.LyricLine
 import com.example.model.TrackItem
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.CharcoalCard
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalSurface
+import com.example.ui.theme.GraphiteBorder
+import com.example.ui.theme.GrayMuted
+import com.example.ui.theme.GraySecondary
+import com.example.ui.theme.PureBlack
+import com.example.ui.theme.SilverText
 import com.example.ui.theme.StageColors
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WhiteGlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +90,6 @@ fun LyricsEditorSheet(
   var bpm by remember(track.id, track.bpm) { mutableIntStateOf(track.bpm) }
   val tapTimestamps = remember { mutableStateListOf<Long>() }
 
-  // Tap-to-sync state
   val plainLinesForSync =
       remember(rawText) {
         val parsed = LyricsParser.parseLrc(rawText)
@@ -96,16 +99,19 @@ fun LyricsEditorSheet(
           rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         }
       }
-  val syncedLines = remember { mutableStateListOf<LyricLine>() }
-  var syncCursor by remember { mutableIntStateOf(0) }
+  val syncedLines = remember(track.id) { mutableStateListOf<LyricLine>() }
+  var syncCursor by remember(track.id) { mutableIntStateOf(0) }
 
   ModalBottomSheet(
       onDismissRequest = onDismiss,
       sheetState = sheetState,
-      containerColor = ObsidianSurface,
+      containerColor = CharcoalSurface,
   ) {
     Column(
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
     ) {
       Row(
           modifier = Modifier.fillMaxWidth(),
@@ -116,18 +122,18 @@ fun LyricsEditorSheet(
           Text(
               text = "Lyrics & Beat Timing",
               style = MaterialTheme.typography.titleLarge,
-              color = TextPrimary,
+              color = WhiteGlow,
           )
           Text(
               text = track.title,
               style = MaterialTheme.typography.bodyMedium,
-              color = stageColors.primary,
+              color = GraySecondary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
           )
         }
         IconButton(onClick = onDismiss) {
-          Icon(Icons.Rounded.Close, contentDescription = "Close lyrics editor", tint = TextSecondary)
+          Icon(Icons.Rounded.Close, contentDescription = "Close lyrics editor", tint = GraySecondary)
         }
       }
 
@@ -138,21 +144,22 @@ fun LyricsEditorSheet(
           modifier =
               Modifier.fillMaxWidth()
                   .clip(RoundedCornerShape(14.dp))
-                  .background(ObsidianCard)
+                  .background(CharcoalCard)
+                  .border(1.dp, GraphiteBorder, RoundedCornerShape(14.dp))
                   .padding(horizontal = 12.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Column {
-          Text("Track Tempo", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-          Text("$bpm BPM", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+          Text("Track Tempo", style = MaterialTheme.typography.labelSmall, color = GrayMuted)
+          Text("$bpm BPM", style = MaterialTheme.typography.titleMedium, color = WhiteGlow)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(onClick = { bpm = (bpm - 1).coerceAtLeast(40) }) {
-            Icon(Icons.Rounded.Remove, contentDescription = "Decrease BPM", tint = TextSecondary)
+            Icon(Icons.Rounded.Remove, contentDescription = "Decrease BPM", tint = GraySecondary)
           }
           IconButton(onClick = { bpm = (bpm + 1).coerceAtMost(220) }) {
-            Icon(Icons.Rounded.Add, contentDescription = "Increase BPM", tint = TextSecondary)
+            Icon(Icons.Rounded.Add, contentDescription = "Increase BPM", tint = GraySecondary)
           }
           FilledTonalButton(
               onClick = {
@@ -172,8 +179,8 @@ fun LyricsEditorSheet(
               },
               colors =
                   ButtonDefaults.filledTonalButtonColors(
-                      containerColor = stageColors.secondary.copy(alpha = 0.2f),
-                      contentColor = stageColors.secondary,
+                      containerColor = CharcoalElevated,
+                      contentColor = WhiteGlow,
                   ),
               modifier = Modifier.testTag("tap_tempo_button"),
           ) {
@@ -187,11 +194,11 @@ fun LyricsEditorSheet(
       TabRow(
           selectedTabIndex = selectedTab,
           containerColor = Color.Transparent,
-          contentColor = stageColors.primary,
+          contentColor = WhiteGlow,
           indicator = { tabPositions ->
             TabRowDefaults.SecondaryIndicator(
                 modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                color = stageColors.primary,
+                color = WhiteGlow,
             )
           },
       ) {
@@ -210,18 +217,13 @@ fun LyricsEditorSheet(
       Spacer(modifier = Modifier.height(12.dp))
 
       if (selectedTab == 0) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        OutlinedButton(
+            onClick = onImportLyricsFile,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("import_lrc_button"),
         ) {
-          OutlinedButton(
-              onClick = onImportLyricsFile,
-              modifier = Modifier.weight(1f).height(48.dp).testTag("import_lrc_button"),
-          ) {
-            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Import .LRC / .SRT / .TXT")
-          }
+          Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Import .LRC / .SRT / .TXT")
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -237,9 +239,10 @@ fun LyricsEditorSheet(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Plain lyrics without timestamps are automatically timed across the song, or switch to Live Tap-to-Sync.",
+            text =
+                "Plain lyrics without timestamps are automatically timed across the song, or switch to Live Tap-to-Sync.",
             style = MaterialTheme.typography.bodyMedium,
-            color = TextMuted,
+            color = GrayMuted,
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -250,37 +253,38 @@ fun LyricsEditorSheet(
             },
             colors =
                 ButtonDefaults.buttonColors(
-                    containerColor = stageColors.primary,
-                    contentColor = ObsidianVoid,
+                    containerColor = WhiteGlow,
+                    contentColor = PureBlack,
                 ),
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_lyrics_button"),
         ) {
           Text("Apply Lyrics & Tempo")
         }
       } else {
-        // Live Tap-to-Sync Studio
         if (plainLinesForSync.isEmpty()) {
           Box(
               modifier =
                   Modifier.fillMaxWidth()
                       .clip(RoundedCornerShape(16.dp))
-                      .background(ObsidianCard)
+                      .background(CharcoalCard)
+                      .border(1.dp, GraphiteBorder, RoundedCornerShape(16.dp))
                       .padding(24.dp),
               contentAlignment = Alignment.Center,
           ) {
             Text(
-                text = "Paste your lyric lines in the first tab, then come back here to tap each line in sync with the beat.",
+                text =
+                    "Paste your lyric lines in the first tab, then come back here to tap each line in sync with the beat.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
+                color = GraySecondary,
             )
           }
         } else {
-          // Mini transport for Tap-to-Sync
           Row(
               modifier =
                   Modifier.fillMaxWidth()
                       .clip(RoundedCornerShape(14.dp))
-                      .background(ObsidianCard)
+                      .background(CharcoalCard)
+                      .border(1.dp, GraphiteBorder, RoundedCornerShape(14.dp))
                       .padding(horizontal = 12.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -290,23 +294,40 @@ fun LyricsEditorSheet(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = stageColors.primary,
+                    tint = WhiteGlow,
                 )
               }
               Text(
                   text = formatMs(positionMs),
                   style = MaterialTheme.typography.labelLarge,
-                  color = TextPrimary,
+                  color = WhiteGlow,
               )
             }
-            IconButton(
-                onClick = {
-                  syncedLines.clear()
-                  syncCursor = 0
-                  onSeekTo(0L)
-                },
-            ) {
-              Icon(Icons.Rounded.RestartAlt, contentDescription = "Restart sync", tint = TextSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(
+                  onClick = {
+                    if (syncedLines.isNotEmpty() && syncCursor > 0) {
+                      syncedLines.removeAt(syncedLines.lastIndex)
+                      syncCursor--
+                    }
+                  },
+                  enabled = syncedLines.isNotEmpty(),
+              ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = "Undo last stamp",
+                    tint = if (syncedLines.isNotEmpty()) WhiteGlow else GrayMuted,
+                )
+              }
+              IconButton(
+                  onClick = {
+                    syncedLines.clear()
+                    syncCursor = 0
+                    onSeekTo(0L)
+                  },
+              ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = "Restart sync", tint = GraySecondary)
+              }
             }
           }
 
@@ -323,15 +344,10 @@ fun LyricsEditorSheet(
                   modifier =
                       Modifier.fillMaxWidth()
                           .clip(RoundedCornerShape(12.dp))
-                          .background(
-                              if (isNext) stageColors.primary.copy(alpha = 0.18f)
-                              else ObsidianCard,
-                          )
+                          .background(if (isNext) CharcoalElevated else CharcoalCard)
                           .border(
                               width = 1.dp,
-                              color =
-                                  if (isNext) stageColors.primary.copy(alpha = 0.6f)
-                                  else Color.Transparent,
+                              color = if (isNext) WhiteGlow.copy(alpha = 0.6f) else GraphiteBorder,
                               shape = RoundedCornerShape(12.dp),
                           )
                           .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -341,13 +357,15 @@ fun LyricsEditorSheet(
                 Text(
                     text = lineText,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (isNext) TextPrimary else TextSecondary,
+                    color = if (isNext) WhiteGlow else SilverText,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Text(
-                    text = stamped?.let { formatMs(it.timestampMs) } ?: if (isNext) "NEXT" else "--:--",
+                    text =
+                        stamped?.let { formatMs(it.timestampMs) }
+                            ?: if (isNext) "NEXT" else "--:--",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (stamped != null) stageColors.primary else TextMuted,
+                    color = if (stamped != null) WhiteGlow else GrayMuted,
                 )
               }
             }
@@ -374,8 +392,8 @@ fun LyricsEditorSheet(
                 enabled = syncCursor < plainLinesForSync.size,
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = stageColors.secondary,
-                        contentColor = ObsidianVoid,
+                        containerColor = CharcoalElevated,
+                        contentColor = WhiteGlow,
                     ),
                 modifier = Modifier.weight(1.4f).height(52.dp).testTag("stamp_line_button"),
             ) {
@@ -397,8 +415,8 @@ fun LyricsEditorSheet(
                 enabled = syncedLines.isNotEmpty(),
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = stageColors.primary,
-                        contentColor = ObsidianVoid,
+                        containerColor = WhiteGlow,
+                        contentColor = PureBlack,
                     ),
                 modifier = Modifier.weight(1f).height(52.dp).testTag("save_tapped_sync_button"),
             ) {

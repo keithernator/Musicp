@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -15,14 +16,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.TrackItem
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.GraphiteBorder
 import com.example.ui.theme.StageColors
+import java.io.File
 
 @Composable
 fun TrackArtwork(
@@ -32,13 +35,28 @@ fun TrackArtwork(
     cornerRadius: Dp = 14.dp,
     modifier: Modifier = Modifier,
 ) {
-  val embeddedBitmap =
-      remember(track?.id, track?.embeddedArtBytes) {
-        track?.embeddedArtBytes?.let { bytes ->
+  val cachedBitmap =
+      remember(track?.id, track?.artCachePath, track?.embeddedArtBytes) {
+        val path = track?.artCachePath
+        if (!path.isNullOrEmpty() && File(path).exists()) {
           try {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            BitmapFactory.decodeFile(path)?.asImageBitmap()
           } catch (_: Throwable) {
             null
+          }
+        } else {
+          track?.embeddedArtBytes?.let { bytes ->
+            try {
+              val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+              var sample = 1
+              val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+              while (maxDim / sample > 256) sample *= 2
+              val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+            } catch (_: Throwable) {
+              null
+            }
           }
         }
       }
@@ -48,21 +66,14 @@ fun TrackArtwork(
           modifier
               .size(size)
               .clip(RoundedCornerShape(cornerRadius))
-              .background(
-                  Brush.linearGradient(
-                      listOf(
-                          stageColors.primary.copy(alpha = 0.28f),
-                          stageColors.secondary.copy(alpha = 0.28f),
-                          stageColors.deepGlow,
-                      ),
-                  ),
-              ),
+              .background(CharcoalElevated)
+              .border(1.dp, GraphiteBorder, RoundedCornerShape(cornerRadius)),
       contentAlignment = Alignment.Center,
   ) {
     when {
-      embeddedBitmap != null -> {
+      cachedBitmap != null -> {
         Image(
-            bitmap = embeddedBitmap,
+            bitmap = cachedBitmap,
             contentDescription = track?.title ?: "Album art",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

@@ -1,6 +1,8 @@
 package com.example.audio
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -11,6 +13,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.model.TrackItem
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +99,12 @@ class MusicPlayerController(private val context: Context) {
     refreshSnapshot()
   }
 
+  fun stopAndClear() {
+    player.stop()
+    player.clearMediaItems()
+    _snapshot.value = PlaybackSnapshot()
+  }
+
   fun togglePlayPause() {
     if (player.playbackState == Player.STATE_ENDED) {
       player.seekTo(0L)
@@ -104,19 +114,6 @@ class MusicPlayerController(private val context: Context) {
     } else {
       player.play()
     }
-    refreshSnapshot()
-  }
-
-  fun play() {
-    if (player.playbackState == Player.STATE_ENDED) {
-      player.seekTo(0L)
-    }
-    player.play()
-    refreshSnapshot()
-  }
-
-  fun pause() {
-    player.pause()
     refreshSnapshot()
   }
 
@@ -157,13 +154,14 @@ class MusicPlayerController(private val context: Context) {
 
   suspend fun extractTrackFromUri(uri: Uri): TrackItem =
       withContext(Dispatchers.IO) {
+        val trackId = "local_${UUID.randomUUID()}"
         val displayName = resolveDisplayName(uri) ?: "Audio Track"
         val baseTitle = displayName.substringBeforeLast('.').ifBlank { displayName }
         var title = baseTitle
         var artist = "Local Audio"
         var album = "Device Library"
         var durationMs = 0L
-        var artBytes: ByteArray? = null
+        var artCachePath: String? = null
 
         val retriever = MediaMetadataRetriever()
         try {
@@ -180,7 +178,9 @@ class MusicPlayerController(private val context: Context) {
           retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
               ?.toLongOrNull()
               ?.let { durationMs = it }
-          artBytes = retriever.embeddedPicture
+          retriever.embeddedPicture?.let { rawBytes ->
+            artCachePath = cacheDownsampledArt(trackId, rawBytes)
+          }
         } catch (_: Throwable) {
         } finally {
           try {
@@ -190,17 +190,40 @@ class MusicPlayerController(private val context: Context) {
         }
 
         TrackItem(
-            id = "local_${UUID.randomUUID()}",
+            id = trackId,
             title = title,
             artist = artist,
             album = album,
             uriString = uri.toString(),
             durationMs = durationMs,
             bpm = 120,
-            embeddedArtBytes = artBytes,
+            artCachePath = artCachePath,
             sourceLabel = "Device File",
         )
       }
+
+  private fun cacheDownsampledArt(trackId: String, bytes: ByteArray): String? {
+    return try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+      var sampleSize = 1
+      val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+      while (maxDim / sampleSize > 256) {
+        sampleSize *= 2
+      }
+      val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+      val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+      val dir = File(context.filesDir, "art_cache").apply { mkdirs() }
+      val outFile = File(dir, "$trackId.jpg")
+      FileOutputStream(outFile).use { fos ->
+        decoded.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+      }
+      decoded.recycle()
+      outFile.absolutePath
+    } catch (_: Throwable) {
+      null
+    }
+  }
 
   private fun resolveDisplayName(uri: Uri): String? {
     return try {
