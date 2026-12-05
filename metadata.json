@@ -1,0 +1,6 @@
+{
+  "name": "LyriPulse",
+  "description": "Beat-synced floating lyrics music player supporting any audio format, live FFT visualizers, and customizable motion effects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

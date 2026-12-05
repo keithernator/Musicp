@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">LyriPulse</string>
+    <string name="stage_tab_label">Stage</string>
+    <string name="library_title">Music &amp; Lyrics</string>
+    <string name="config_title">FX &amp; Beat Studio</string>
+    <string name="lyrics_editor_title">Lyrics &amp; Tap Sync</string>
+    <string name="import_audio_file">Pick Any Audio File</string>
+    <string name="add_stream_url">Add Stream URL</string>
+    <string name="import_lrc_file">Import .LRC / .TXT</string>
+    <string name="enable_live_fft">Enable Live FFT</string>
+    <string name="live_fft_active">Live FFT Sync</string>
+    <string name="bpm_tempo_sync">Tempo Beat Sync</string>
+</resources>
