@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -37,40 +37,52 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools, platforms;android-36, build-tools;36.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
 
-      - name: Ensure Android SDK licenses are accepted
-        run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_DIR/licenses"
-          printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n' > "$SDK_DIR/licenses/android-sdk-license"
-          printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' > "$SDK_DIR/licenses/android-sdk-preview-license"
-          if command -v sdkmanager >/dev/null 2>&1; then
-            yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-          fi
-
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare keystore and environment defaults
+      - name: Prepare build environment
+        shell: bash
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          set -euo pipefail
+
+          if [[ ! -f debug.keystore ]]; then
+            if [[ -f debug.keystore.base64 ]]; then
+              base64 --decode debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname 'CN=Android Debug,O=Android,C=US'
+            fi
           fi
-          if [ ! -f .env ] && [ -f .env.example ]; then
+
+          if [[ ! -f .env && -f .env.example ]]; then
             cp .env.example .env
           fi
           chmod +x gradlew
 
-      - name: Build signed debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Stage APK for download
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
-          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' | head -n 1)"
-          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
-            echo "No built APK found under app/build/outputs/apk/debug"
-            find app/build/outputs -maxdepth 4 || true
+          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$APK_PATH" || ! -f "$APK_PATH" ]]; then
+            echo 'No built APK found under app/build/outputs/apk/debug'
+            find app/build/outputs -maxdepth 4 -print || true
             exit 1
           fi
           cp "$APK_PATH" dist/LyriPulse-android.apk
@@ -82,33 +94,34 @@ jobs:
           name: LyriPulse-APK
           path: dist/LyriPulse-android.apk
           if-no-files-found: error
+          retention-days: 30
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --tests com.example.LyricsParserTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Publish APK to GitHub Releases
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
         env:
-          GH_TOKEN: ${{ GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == 'release' ]]; then
+            TAG="$RELEASE_TAG"
           else
-            TAG="latest"
+            TAG="$GITHUB_REF_NAME"
           fi
+
           TITLE="LyriPulse Android APK (${TAG})"
-          NOTES="Automated Android APK build for commit ${GITHUB_SHA::7}."
+          NOTES="Automated Android APK build for commit ${GITHUB_SHA:0:7}."
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/LyriPulse-android.apk --clobber
-            gh release edit "$TAG" --notes "$NOTES" || true
+            gh release edit "$TAG" --notes "$NOTES"
           else
             gh release create "$TAG" dist/LyriPulse-android.apk \
               --title "$TITLE" \
               --notes "$NOTES" \
-              --target "$GITHUB_SHA" \
-              --latest
+              --target "$GITHUB_SHA"
           fi
-          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
