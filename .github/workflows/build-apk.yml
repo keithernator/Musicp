@@ -2,19 +2,28 @@ name: Build & Publish Android APK
 
 on:
   push:
-    branches: [main, master]
+    branches:
+      - '**'
     tags:
-      - 'v*'
+      - '*'
+  release:
+    types:
+      - published
   pull_request:
-    branches: [main, master]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -25,6 +34,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -40,15 +55,22 @@ jobs:
           chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --tests com.example.LyricsParserTest
+        run: ./gradlew testDebugUnitTest --tests com.example.LyricsParserTest --no-daemon
 
       - name: Build signed debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Stage APK for download
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/LyriPulse-android.apk
+          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 2 -type f -name '*.apk' | head -n 1)"
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "No built APK found under app/build/outputs/apk/debug"
+            find app/build/outputs -maxdepth 4 || true
+            exit 1
+          fi
+          cp "$APK_PATH" dist/LyriPulse-android.apk
+          ls -lh dist/LyriPulse-android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -59,10 +81,26 @@ jobs:
 
       - name: Publish APK to GitHub Releases
         if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: LyriPulse Android APK (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }})
-          make_latest: true
-          generate_release_notes: true
-          files: dist/LyriPulse-android.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="latest"
+          fi
+          TITLE="LyriPulse Android APK (${TAG})"
+          NOTES="Automated Android APK build for commit ${GITHUB_SHA::7}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/LyriPulse-android.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" dist/LyriPulse-android.apk \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA" \
+              --latest
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'

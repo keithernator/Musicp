@@ -9,21 +9,26 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.example.data.ConfigRepository
+import com.example.firebase.FirestoreSyncRepository
 import com.example.lyrics.LyricsParser
 import com.example.model.BeatFrame
 import com.example.model.LyricLine
 import com.example.model.PlayerConfig
 import com.example.model.TrackItem
 import com.example.service.LyriPulsePlaybackService
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -38,6 +43,8 @@ data class LyriPulseUiState(
     val hasRecordAudioPermission: Boolean = false,
     val canDrawOverlays: Boolean = false,
     val statusToast: String? = null,
+    val isCloudSynced: Boolean = false,
+    val cloudSyncError: String? = null,
 ) {
   val currentTrack: TrackItem?
     get() = tracks.getOrNull(currentTrackIndex)
@@ -57,6 +64,13 @@ object PlaybackHub {
   val uiState: StateFlow<LyriPulseUiState> = _uiState.asStateFlow()
 
   private var lastHandledEndedTick = 0
+  private var builtInDemos: List<TrackItem> = emptyList()
+  @Volatile private var localLibraryReady = false
+
+  private var activeSyncUserId: String? = null
+  private var syncRepository: FirestoreSyncRepository? = null
+  private var syncJob: Job? = null
+  private var configPushJob: Job? = null
 
   fun ensureInitialized(context: Context) {
     if (initialized) return
@@ -84,6 +98,7 @@ object PlaybackHub {
     scope.launch {
       val demos =
           withContext(Dispatchers.IO) { ProceduralSynthAudioGenerator.ensureDemoTracks(appContext) }
+      builtInDemos = demos
       val overrides = configRepo.loadBuiltInLyricsOverrides()
       val mergedDemos =
           demos.map { demo ->
@@ -101,6 +116,7 @@ object PlaybackHub {
           }
       val customTracks = configRepo.loadCustomTracks()
       val allTracks = customTracks + mergedDemos
+      localLibraryReady = true
       _uiState.update { it.copy(tracks = allTracks, currentTrackIndex = 0) }
       allTracks.firstOrNull()?.let { first -> playerController.loadTrack(first, autoPlay = false) }
     }
@@ -165,6 +181,171 @@ object PlaybackHub {
         delay(16L)
       }
     }
+  }
+
+  fun bindUserSync(userId: String, repository: FirestoreSyncRepository) {
+    if (!initialized || userId.isBlank()) return
+    if (activeSyncUserId == userId && syncJob?.isActive == true) return
+    unbindUserSync()
+
+    activeSyncUserId = userId
+    syncRepository = repository
+    _uiState.update { it.copy(cloudSyncError = null) }
+
+    syncJob =
+        scope.launch {
+          launch {
+            repository
+                .observeConfig(userId)
+                .catch { error ->
+                  val firestoreError =
+                      generateSequence(error) { it.cause }
+                          .filterIsInstance<FirebaseFirestoreException>()
+                          .firstOrNull()
+                  if (firestoreError == null && error is CancellationException) throw error
+                  val rootError = firestoreError ?: error
+                  _uiState.update {
+                    it.copy(
+                        isCloudSynced = false,
+                        cloudSyncError = rootError.message ?: "Failed to sync studio settings",
+                    )
+                  }
+                }
+                .collect { remoteConfig ->
+                  if (remoteConfig == null) {
+                    repository.saveConfig(userId, _uiState.value.config).onFailure { err ->
+                      _uiState.update {
+                        it.copy(cloudSyncError = err.localizedMessage ?: "Cloud config upload failed")
+                      }
+                    }
+                  } else {
+                    val domain = remoteConfig.toDomain()
+                    val canOverlay = Settings.canDrawOverlays(appContext)
+                    val merged = domain.copy(overlayEnabled = domain.overlayEnabled && canOverlay)
+                    _uiState.update {
+                      it.copy(config = merged, isCloudSynced = true, cloudSyncError = null)
+                    }
+                    playerController.setLooping(merged.loopTrack)
+                    configRepo.saveConfig(merged)
+                    syncServiceState()
+                  }
+                }
+          }
+
+          launch {
+            repository
+                .observeTracks(userId)
+                .catch { error ->
+                  val firestoreError =
+                      generateSequence(error) { it.cause }
+                          .filterIsInstance<FirebaseFirestoreException>()
+                          .firstOrNull()
+                  if (firestoreError == null && error is CancellationException) throw error
+                  val rootError = firestoreError ?: error
+                  _uiState.update {
+                    it.copy(
+                        isCloudSynced = false,
+                        cloudSyncError = rootError.message ?: "Failed to sync track library",
+                    )
+                  }
+                }
+                .collect { remoteRecords ->
+                  while (!localLibraryReady) {
+                    delay(50L)
+                  }
+                  applyRemoteTracksSnapshot(remoteRecords)
+                  _uiState.update { it.copy(isCloudSynced = true, cloudSyncError = null) }
+                }
+          }
+        }
+  }
+
+  private suspend fun applyRemoteTracksSnapshot(
+      remoteRecords: List<com.example.firebase.UserTrackRecord>,
+  ) {
+    val currentState = _uiState.value
+    val activeTrackId = currentState.currentTrack?.id
+
+    val remoteBuiltInMap =
+        remoteRecords.filter { it.builtInOverride }.associateBy { it.id }
+    val remoteCustomMap =
+        remoteRecords.filter { !it.builtInOverride }.associateBy { it.id }
+
+    val baseDemos =
+        builtInDemos.ifEmpty { currentState.tracks.filter { it.isBuiltIn } }
+    val mergedDemos =
+        baseDemos.map { demo ->
+          val override = remoteBuiltInMap[demo.id]
+          if (override != null) {
+            val safeBpm = override.bpm.toInt().coerceIn(40, 220)
+            demo.copy(
+                bpm = safeBpm,
+                rawLyricsText = override.rawLyricsText,
+                lyrics = LyricsParser.parse(override.rawLyricsText, demo.durationMs),
+            )
+          } else {
+            demo
+          }
+        }
+
+    val existingLocalCustom = currentState.tracks.filter { !it.isBuiltIn }
+    val mergedCustom = mutableListOf<TrackItem>()
+    val seenIds = mutableSetOf<String>()
+
+    // Preserve local device audio URIs/art while applying remote lyrics/BPM edits
+    for (local in existingLocalCustom) {
+      seenIds += local.id
+      val remote = remoteCustomMap[local.id]
+      if (remote != null) {
+        val safeDuration = if (local.durationMs > 0L) local.durationMs else remote.durationMs
+        val safeBpm = remote.bpm.toInt().coerceIn(40, 220)
+        mergedCustom +=
+            local.copy(
+                title = remote.title.ifBlank { local.title },
+                artist = remote.artist.ifBlank { local.artist },
+                album = remote.album.ifBlank { local.album },
+                bpm = safeBpm,
+                rawLyricsText = remote.rawLyricsText,
+                lyrics = LyricsParser.parse(remote.rawLyricsText, safeDuration),
+            )
+      } else {
+        mergedCustom += local
+      }
+    }
+
+    // Add cloud-only tracks (such as stream URLs synced from other sessions/devices)
+    for (remote in remoteRecords) {
+      if (!remote.builtInOverride && remote.id !in seenIds) {
+        seenIds += remote.id
+        mergedCustom += remote.toDomain()
+      }
+    }
+
+    val mergedAll = mergedCustom + mergedDemos
+    val resolvedIndex =
+        activeTrackId
+            ?.let { id -> mergedAll.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            ?: 0
+
+    _uiState.update { it.copy(tracks = mergedAll, currentTrackIndex = resolvedIndex) }
+    configRepo.saveCustomTracks(mergedAll)
+    remoteBuiltInMap.values.forEach { override ->
+      configRepo.saveBuiltInLyricsOverride(
+          override.id,
+          override.rawLyricsText,
+          override.bpm.toInt().coerceIn(40, 220),
+      )
+    }
+  }
+
+  fun unbindUserSync() {
+    syncJob?.cancel()
+    syncJob = null
+    configPushJob?.cancel()
+    configPushJob = null
+    activeSyncUserId = null
+    syncRepository = null
+    _uiState.update { it.copy(isCloudSynced = false, cloudSyncError = null) }
   }
 
   fun refreshSystemPermissions() {
@@ -257,6 +438,18 @@ object PlaybackHub {
       configRepo.saveCustomTracks(updated)
       playerController.loadTrack(imported.first(), autoPlay = true)
       syncServiceState(forceStart = true)
+
+      val uid = activeSyncUserId
+      val repo = syncRepository
+      if (uid != null && repo != null) {
+        imported.forEach { track ->
+          repo.upsertTrack(uid, track, builtInOverride = false).onFailure { err ->
+            _uiState.update {
+              it.copy(cloudSyncError = err.localizedMessage ?: "Cloud track sync failed")
+            }
+          }
+        }
+      }
     }
   }
 
@@ -266,8 +459,8 @@ object PlaybackHub {
     val cleanTitle =
         title.trim().ifEmpty {
           cleanUrl.substringAfterLast('/').substringBefore('?').ifEmpty { "Audio Stream" }
-        }
-    val cleanArtist = artist.trim().ifEmpty { "Network Stream" }
+        }.take(200)
+    val cleanArtist = artist.trim().ifEmpty { "Network Stream" }.take(200)
     val safeBpm = bpm.coerceIn(40, 220)
     val parsedLyrics = LyricsParser.parse(rawLyrics, 180_000L)
     val newTrack =
@@ -276,10 +469,10 @@ object PlaybackHub {
             title = cleanTitle,
             artist = cleanArtist,
             album = "Stream Source",
-            uriString = cleanUrl,
+            uriString = cleanUrl.take(2000),
             durationMs = 0L,
             bpm = safeBpm,
-            rawLyricsText = rawLyrics,
+            rawLyricsText = rawLyrics.take(50_000),
             lyrics = parsedLyrics,
             isBuiltIn = false,
             sourceLabel = "Stream URL",
@@ -296,6 +489,16 @@ object PlaybackHub {
       configRepo.saveCustomTracks(updated)
       playerController.loadTrack(newTrack, autoPlay = true)
       syncServiceState(forceStart = true)
+
+      val uid = activeSyncUserId
+      val repo = syncRepository
+      if (uid != null && repo != null) {
+        repo.upsertTrack(uid, newTrack, builtInOverride = false).onFailure { err ->
+          _uiState.update {
+            it.copy(cloudSyncError = err.localizedMessage ?: "Failed to sync stream track")
+          }
+        }
+      }
     }
   }
 
@@ -329,12 +532,23 @@ object PlaybackHub {
       } else if (prevIndex == removedIdx) {
         updated.getOrNull(newIndex)?.let { playerController.loadTrack(it, autoPlay = false) }
       }
+
+      val uid = activeSyncUserId
+      val repo = syncRepository
+      if (uid != null && repo != null) {
+        repo.deleteTrack(uid, trackId).onFailure { err ->
+          _uiState.update {
+            it.copy(cloudSyncError = err.localizedMessage ?: "Failed to delete cloud track")
+          }
+        }
+      }
     }
   }
 
   fun updateTrackLyricsAndBpm(trackId: String, rawLyrics: String, bpm: Int) {
     scope.launch {
       val safeBpm = bpm.coerceIn(40, 220)
+      val boundedLyrics = rawLyrics.take(50_000)
       val updated =
           _uiState.value.tracks.map { track ->
             if (track.id == trackId) {
@@ -343,8 +557,8 @@ object PlaybackHub {
                   else _uiState.value.playback.durationMs
               track.copy(
                   bpm = safeBpm,
-                  rawLyricsText = rawLyrics,
-                  lyrics = LyricsParser.parse(rawLyrics, dur),
+                  rawLyricsText = boundedLyrics,
+                  lyrics = LyricsParser.parse(boundedLyrics, dur),
               )
             } else {
               track
@@ -354,9 +568,18 @@ object PlaybackHub {
       val target = updated.firstOrNull { it.id == trackId }
       if (target != null) {
         if (target.isBuiltIn) {
-          configRepo.saveBuiltInLyricsOverride(trackId, rawLyrics, safeBpm)
+          configRepo.saveBuiltInLyricsOverride(trackId, boundedLyrics, safeBpm)
         } else {
           configRepo.saveCustomTracks(updated)
+        }
+        val uid = activeSyncUserId
+        val repo = syncRepository
+        if (uid != null && repo != null) {
+          repo.updateTrackLyricsAndBpm(uid, target, boundedLyrics, safeBpm).onFailure { err ->
+            _uiState.update {
+              it.copy(cloudSyncError = err.localizedMessage ?: "Failed to sync lyrics")
+            }
+          }
         }
       }
     }
@@ -392,6 +615,25 @@ object PlaybackHub {
     playerController.setLooping(next.loopTrack)
     scope.launch { configRepo.saveConfig(next) }
     syncServiceState(forceStart = next.overlayEnabled)
+
+    val uid = activeSyncUserId
+    val repo = syncRepository
+    if (uid != null && repo != null) {
+      configPushJob?.cancel()
+      configPushJob =
+          scope.launch {
+            delay(450L)
+            repo.saveConfig(uid, next)
+                .onSuccess {
+                  _uiState.update { it.copy(isCloudSynced = true, cloudSyncError = null) }
+                }
+                .onFailure { err ->
+                  _uiState.update {
+                    it.copy(cloudSyncError = err.localizedMessage ?: "Failed to save cloud settings")
+                  }
+                }
+          }
+    }
   }
 
   fun setOverlayEnabled(enabled: Boolean) {
@@ -419,6 +661,10 @@ object PlaybackHub {
 
   fun clearPlaybackError() {
     playerController.clearError()
+  }
+
+  fun clearCloudSyncError() {
+    _uiState.update { it.copy(cloudSyncError = null) }
   }
 
   fun syncServiceState(forceStart: Boolean = false) {

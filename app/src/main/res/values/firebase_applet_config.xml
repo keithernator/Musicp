@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-lyripuls-bca44721-fe13-4db8-bca0-8d128ef203c9</string>
+    <string name="recaptcha_site_key" translatable="false">6Les_D8uAAAAAElbAuw617uwgOtyG1eqzmkpOAsx</string>
+</resources>

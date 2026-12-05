@@ -8,4 +8,7 @@
     <string name="add_stream_url">Add Stream URL</string>
     <string name="import_lrc_file">Import .LRC / .SRT / .TXT</string>
     <string name="display_over_apps">Display Over Apps</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="auth_subtitle">Minimal beat-synced floating lyrics &amp; cloud studio</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -26,8 +27,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -36,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -43,6 +47,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -56,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.firebase.AiTaskState
 import com.example.lyrics.LyricsParser
 import com.example.model.LyricLine
 import com.example.model.TrackItem
@@ -77,9 +83,12 @@ fun LyricsEditorSheet(
     isPlaying: Boolean,
     positionMs: Long,
     stageColors: StageColors,
+    aiLyricsState: AiTaskState<String>,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onImportLyricsFile: () -> Unit,
+    onGenerateAiLyrics: (promptNote: String, translateMode: Boolean) -> Unit,
+    onResetAiState: () -> Unit,
     onSaveLyricsAndBpm: (rawLyrics: String, bpm: Int) -> Unit,
     onSaveTappedLyrics: (lines: List<LyricLine>, bpm: Int) -> Unit,
     onDismiss: () -> Unit,
@@ -87,8 +96,17 @@ fun LyricsEditorSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var selectedTab by remember { mutableIntStateOf(0) }
   var rawText by remember(track.id, track.rawLyricsText) { mutableStateOf(track.rawLyricsText) }
+  var aiPrompt by remember(track.id) { mutableStateOf("") }
   var bpm by remember(track.id, track.bpm) { mutableIntStateOf(track.bpm) }
   val tapTimestamps = remember { mutableStateListOf<Long>() }
+
+  LaunchedEffect(aiLyricsState) {
+    when (aiLyricsState) {
+      is AiTaskState.Streaming -> rawText = aiLyricsState.partialText
+      is AiTaskState.Success -> rawText = aiLyricsState.data
+      else -> Unit
+    }
+  }
 
   val plainLinesForSync =
       remember(rawText) {
@@ -103,7 +121,10 @@ fun LyricsEditorSheet(
   var syncCursor by remember(track.id) { mutableIntStateOf(0) }
 
   ModalBottomSheet(
-      onDismissRequest = onDismiss,
+      onDismissRequest = {
+        onResetAiState()
+        onDismiss()
+      },
       sheetState = sheetState,
       containerColor = CharcoalSurface,
   ) {
@@ -217,6 +238,87 @@ fun LyricsEditorSheet(
       Spacer(modifier = Modifier.height(12.dp))
 
       if (selectedTab == 0) {
+        val isAiBusy =
+            aiLyricsState is AiTaskState.Loading || aiLyricsState is AiTaskState.Streaming
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(CharcoalCard)
+                    .border(1.dp, GraphiteBorder, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedTextField(
+              value = aiPrompt,
+              onValueChange = { aiPrompt = it },
+              placeholder = { Text("Vibe or language (e.g. midnight cyber, Spanish)", color = GrayMuted) },
+              singleLine = true,
+              colors =
+                  OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = WhiteGlow.copy(alpha = 0.6f),
+                      unfocusedBorderColor = GraphiteBorder,
+                      focusedTextColor = WhiteGlow,
+                      unfocusedTextColor = SilverText,
+                      cursorColor = WhiteGlow,
+                  ),
+              modifier = Modifier.fillMaxWidth().testTag("ai_lyrics_prompt_input"),
+          )
+          Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            FilledTonalButton(
+                onClick = { onGenerateAiLyrics(aiPrompt, false) },
+                enabled = !isAiBusy,
+                colors =
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = CharcoalElevated,
+                        contentColor = WhiteGlow,
+                    ),
+                modifier = Modifier.weight(1f).height(44.dp).testTag("ai_generate_lyrics_button"),
+            ) {
+              if (isAiBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = WhiteGlow,
+                    strokeWidth = 2.dp,
+                )
+              } else {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+              }
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(if (isAiBusy) "Writing..." else "AI Write LRC", maxLines = 1)
+            }
+
+            if (rawText.isNotBlank()) {
+              FilledTonalButton(
+                  onClick = { onGenerateAiLyrics(aiPrompt, true) },
+                  enabled = !isAiBusy,
+                  colors =
+                      ButtonDefaults.filledTonalButtonColors(
+                          containerColor = CharcoalElevated,
+                          contentColor = SilverText,
+                      ),
+                  modifier = Modifier.weight(1f).height(44.dp).testTag("ai_translate_lyrics_button"),
+              ) {
+                Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("AI Format/Trans", maxLines = 1)
+              }
+            }
+          }
+          if (aiLyricsState is AiTaskState.Error) {
+            Text(
+                text = aiLyricsState.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = SilverText,
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         OutlinedButton(
             onClick = onImportLyricsFile,
             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("import_lrc_button"),
@@ -232,8 +334,8 @@ fun LyricsEditorSheet(
             value = rawText,
             onValueChange = { rawText = it },
             label = { Text("Paste LRC ([00:12.30] Line) or plain lines") },
-            minLines = 7,
-            maxLines = 11,
+            minLines = 6,
+            maxLines = 9,
             modifier = Modifier.fillMaxWidth().testTag("lyrics_text_editor"),
         )
 

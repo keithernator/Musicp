@@ -1,0 +1,159 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidConfig(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.motionMode in ['KINETIC_BOUNCE', 'ZERO_G_FLOAT', 'WAVE_CASCADE', 'ORBITAL_DRIFT'] &&
+             data.textEffectMode in ['NEON_GLOW', 'KARAOKE_SWEEP', 'CHROMATIC_SPLIT', 'CLEAN_EDITORIAL'] &&
+             data.visualizerStyle in ['AURORA_RINGS', 'SPECTRUM_ARC', 'BEAT_PARTICLES', 'AMBIENT_AURA'] &&
+             data.beatBand in ['BASS', 'FULL_MIX', 'VOCAL_MID', 'TREBLE'] &&
+             data.fontChoice in ['SPACE_GROTESK', 'OUTFIT', 'PLAYFAIR_DISPLAY', 'JETBRAINS_MONO'] &&
+             data.palette in ['PURE_WHITE', 'SILVER_MIST', 'ASH_MONO'] &&
+             data.fontSizeSp is number && data.fontSizeSp >= 18.0 && data.fontSizeSp <= 38.0 &&
+             data.beatSensitivity is number && data.beatSensitivity >= 0.4 && data.beatSensitivity <= 2.0 &&
+             data.motionIntensity is number && data.motionIntensity >= 0.0 && data.motionIntensity <= 2.0 &&
+             data.whiteGlowIntensity is number && data.whiteGlowIntensity >= 0.3 && data.whiteGlowIntensity <= 2.0 &&
+             data.lyricOffsetMs is int && data.lyricOffsetMs >= -2500 && data.lyricOffsetMs <= 2500 &&
+             data.manualBpmOverride is int && (data.manualBpmOverride == 0 || (data.manualBpmOverride >= 40 && data.manualBpmOverride <= 220)) &&
+             data.scatterAcrossScreen is bool &&
+             data.showVisualizer is bool &&
+             data.stageFocusMode is bool &&
+             data.loopTrack is bool &&
+             data.overlayEnabled is bool &&
+             data.overlayTopOffsetDp is number && data.overlayTopOffsetDp >= 8.0 && data.overlayTopOffsetDp <= 120.0 &&
+             data.overlayFontSizeSp is number && data.overlayFontSizeSp >= 14.0 && data.overlayFontSizeSp <= 28.0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTrack(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 200 &&
+             data.album is string && data.album.size() <= 200 &&
+             data.uriString is string && data.uriString.size() >= 1 && data.uriString.size() <= 2000 &&
+             data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000 &&
+             data.bpm is int && data.bpm >= 40 && data.bpm <= 220 &&
+             data.rawLyricsText is string && data.rawLyricsText.size() <= 50000 &&
+             data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 60 &&
+             data.builtInOverride is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/configs/{configId} {
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'motionMode', 'textEffectMode', 'visualizerStyle',
+                         'beatBand', 'fontChoice', 'palette', 'fontSizeSp',
+                         'beatSensitivity', 'motionIntensity', 'whiteGlowIntensity',
+                         'lyricOffsetMs', 'manualBpmOverride', 'scatterAcrossScreen',
+                         'showVisualizer', 'stageFocusMode', 'loopTrack',
+                         'overlayEnabled', 'overlayTopOffsetDp', 'overlayFontSizeSp',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'motionMode', 'textEffectMode', 'visualizerStyle',
+                         'beatBand', 'fontChoice', 'palette', 'fontSizeSp',
+                         'beatSensitivity', 'motionIntensity', 'whiteGlowIntensity',
+                         'lyricOffsetMs', 'manualBpmOverride', 'scatterAcrossScreen',
+                         'showVisualizer', 'stageFocusMode', 'loopTrack',
+                         'overlayEnabled', 'overlayTopOffsetDp', 'overlayFontSizeSp',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidConfig(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       isValidConfig(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'motionMode', 'textEffectMode', 'visualizerStyle',
+                         'beatBand', 'fontChoice', 'palette', 'fontSizeSp',
+                         'beatSensitivity', 'motionIntensity', 'whiteGlowIntensity',
+                         'lyricOffsetMs', 'manualBpmOverride', 'scatterAcrossScreen',
+                         'showVisualizer', 'stageFocusMode', 'loopTrack',
+                         'overlayEnabled', 'overlayTopOffsetDp', 'overlayFontSizeSp',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(configId);
+    }
+
+    match /users/{userId}/tracks/{trackId} {
+      allow get: if isOwner(userId) && isValidId(trackId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(trackId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'artist', 'album', 'uriString',
+                         'durationMs', 'bpm', 'rawLyricsText', 'sourceLabel',
+                         'builtInOverride', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'artist', 'album', 'uriString',
+                         'durationMs', 'bpm', 'rawLyricsText', 'sourceLabel',
+                         'builtInOverride', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTrack(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(trackId) &&
+                       isValidTrack(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Lyrics & tempo update
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'bpm', 'rawLyricsText', 'durationMs', 'updatedAt'
+                         ]) ||
+                         // Action 2: Track metadata + lyrics sync update
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'artist', 'album', 'uriString', 'durationMs',
+                           'bpm', 'rawLyricsText', 'sourceLabel', 'builtInOverride', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(trackId);
+    }
+  }
+}

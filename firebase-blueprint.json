@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "UserPlayerConfig": {
+      "title": "UserPlayerConfig",
+      "description": "Cloud-synced floating lyrics, beat sync, visualizer, typography, and universal overlay preferences for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching the parent user path."
+        },
+        "motionMode": {
+          "type": "string",
+          "enum": [
+            "KINETIC_BOUNCE",
+            "ZERO_G_FLOAT",
+            "WAVE_CASCADE",
+            "ORBITAL_DRIFT"
+          ],
+          "description": "Floating lyric physics preset."
+        },
+        "textEffectMode": {
+          "type": "string",
+          "enum": [
+            "NEON_GLOW",
+            "KARAOKE_SWEEP",
+            "CHROMATIC_SPLIT",
+            "CLEAN_EDITORIAL"
+          ],
+          "description": "White-glow lyric rendering effect."
+        },
+        "visualizerStyle": {
+          "type": "string",
+          "enum": [
+            "AURORA_RINGS",
+            "SPECTRUM_ARC",
+            "BEAT_PARTICLES",
+            "AMBIENT_AURA"
+          ],
+          "description": "Monochrome canvas visualizer style."
+        },
+        "beatBand": {
+          "type": "string",
+          "enum": [
+            "BASS",
+            "FULL_MIX",
+            "VOCAL_MID",
+            "TREBLE"
+          ],
+          "description": "Audio frequency band driving beat impulses."
+        },
+        "fontChoice": {
+          "type": "string",
+          "enum": [
+            "SPACE_GROTESK",
+            "OUTFIT",
+            "PLAYFAIR_DISPLAY",
+            "JETBRAINS_MONO"
+          ],
+          "description": "Bundled lyric display typeface."
+        },
+        "palette": {
+          "type": "string",
+          "enum": [
+            "PURE_WHITE",
+            "SILVER_MIST",
+            "ASH_MONO"
+          ],
+          "description": "Monochrome white-glow tone preset."
+        },
+        "fontSizeSp": {
+          "type": "number",
+          "description": "Stage lyric font size in sp (18.0 to 38.0)."
+        },
+        "beatSensitivity": {
+          "type": "number",
+          "description": "Beat detection multiplier (0.4 to 2.0)."
+        },
+        "motionIntensity": {
+          "type": "number",
+          "description": "Lyric float/bounce amplitude multiplier (0.0 to 2.0)."
+        },
+        "whiteGlowIntensity": {
+          "type": "number",
+          "description": "White glow bloom multiplier (0.3 to 2.0)."
+        },
+        "lyricOffsetMs": {
+          "type": "integer",
+          "description": "Manual lyric timing offset in milliseconds (-2500 to 2500)."
+        },
+        "manualBpmOverride": {
+          "type": "integer",
+          "description": "Manual tempo BPM override (0 for auto, or 40 to 220)."
+        },
+        "scatterAcrossScreen": {
+          "type": "boolean",
+          "description": "Whether surrounding lyric lines drift across screen pockets."
+        },
+        "showVisualizer": {
+          "type": "boolean",
+          "description": "Whether the monochrome beat visualizer backdrop is visible."
+        },
+        "stageFocusMode": {
+          "type": "boolean",
+          "description": "Whether minimal menu chrome is hidden in stage focus mode."
+        },
+        "loopTrack": {
+          "type": "boolean",
+          "description": "Whether playback repeats the active track."
+        },
+        "overlayEnabled": {
+          "type": "boolean",
+          "description": "Whether the Display Over Apps floating lyric banner is enabled."
+        },
+        "overlayTopOffsetDp": {
+          "type": "number",
+          "description": "Vertical offset in dp for the top-banner overlay (8.0 to 120.0)."
+        },
+        "overlayFontSizeSp": {
+          "type": "number",
+          "description": "Font size in sp for the top-banner overlay (14.0 to 28.0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "motionMode",
+        "textEffectMode",
+        "visualizerStyle",
+        "beatBand",
+        "fontChoice",
+        "palette",
+        "fontSizeSp",
+        "beatSensitivity",
+        "motionIntensity",
+        "whiteGlowIntensity",
+        "lyricOffsetMs",
+        "manualBpmOverride",
+        "scatterAcrossScreen",
+        "showVisualizer",
+        "stageFocusMode",
+        "loopTrack",
+        "overlayEnabled",
+        "overlayTopOffsetDp",
+        "overlayFontSizeSp",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserTrackRecord": {
+      "title": "UserTrackRecord",
+      "description": "Cloud-synced stream track, imported track metadata, or built-in track lyrics/BPM override belonging to an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching the parent user path."
+        },
+        "title": {
+          "type": "string",
+          "description": "Track title (1 to 200 characters)."
+        },
+        "artist": {
+          "type": "string",
+          "description": "Track artist (1 to 200 characters)."
+        },
+        "album": {
+          "type": "string",
+          "description": "Track album name (up to 200 characters)."
+        },
+        "uriString": {
+          "type": "string",
+          "description": "Audio stream URL or source URI string (1 to 2000 characters)."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Track duration in milliseconds (0 to 86400000)."
+        },
+        "bpm": {
+          "type": "integer",
+          "description": "Tempo BPM for beat-sync fallback (40 to 220)."
+        },
+        "rawLyricsText": {
+          "type": "string",
+          "description": "Raw LRC, SRT, or plain lyrics text (up to 50000 characters)."
+        },
+        "sourceLabel": {
+          "type": "string",
+          "description": "Short origin label such as Stream URL, Device File, or Built-in Synth."
+        },
+        "builtInOverride": {
+          "type": "boolean",
+          "description": "True when this record stores custom lyrics or BPM for a built-in demo track."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "artist",
+        "album",
+        "uriString",
+        "durationMs",
+        "bpm",
+        "rawLyricsText",
+        "sourceLabel",
+        "builtInOverride",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/configs/{configId}": {
+      "schema": {
+        "$ref": "#/entities/UserPlayerConfig"
+      },
+      "description": "User-scoped FX, motion, typography, and universal overlay preferences."
+    },
+    "/users/{userId}/tracks/{trackId}": {
+      "schema": {
+        "$ref": "#/entities/UserTrackRecord"
+      },
+      "description": "User-scoped stream tracks, device track metadata, and synced lyrics overrides."
+    }
+  }
+}

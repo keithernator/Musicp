@@ -21,12 +21,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -34,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -42,6 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.firebase.AiFxPresetResult
+import com.example.firebase.AiTaskState
 import com.example.model.BeatBand
 import com.example.model.LyricFontChoice
 import com.example.model.MotionMode
@@ -78,13 +93,21 @@ fun ConfigStudioSheet(
     canDrawOverlays: Boolean,
     isLiveFftActive: Boolean,
     effectiveBpm: Int,
+    userDisplayName: String?,
+    userEmail: String?,
+    isCloudSynced: Boolean,
+    cloudSyncError: String?,
+    aiFxState: AiTaskState<AiFxPresetResult>,
+    onGenerateAiFxPreset: (vibePrompt: String) -> Unit,
     onUpdateConfig: ((PlayerConfig) -> PlayerConfig) -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestRecordPermission: () -> Unit,
+    onSignOut: () -> Unit,
     onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var vibePrompt by remember { mutableStateOf("") }
 
   ModalBottomSheet(
       onDismissRequest = onDismiss,
@@ -134,6 +157,152 @@ fun ConfigStudioSheet(
             modifier = Modifier.testTag("close_config_button"),
         ) {
           Icon(Icons.Rounded.Close, contentDescription = "Close studio", tint = GraySecondary)
+        }
+      }
+
+      // Google Account & Cloud Sync Card
+      Row(
+          modifier =
+              Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(CharcoalCard)
+                  .border(1.dp, GraphiteBorder, RoundedCornerShape(18.dp))
+                  .padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+              imageVector =
+                  if (cloudSyncError != null) Icons.Rounded.CloudOff
+                  else if (isCloudSynced) Icons.Rounded.CloudDone
+                  else Icons.Rounded.AccountCircle,
+              contentDescription = null,
+              tint = WhiteGlow,
+              modifier = Modifier.size(22.dp),
+          )
+          Spacer(modifier = Modifier.width(10.dp))
+          Column {
+            Text(
+                text = userDisplayName?.takeIf { it.isNotBlank() } ?: userEmail ?: "Google Account",
+                style = MaterialTheme.typography.titleSmall,
+                color = WhiteGlow,
+            )
+            Text(
+                text =
+                    cloudSyncError
+                        ?: if (isCloudSynced) {
+                          userEmail?.let { "Synced • $it" } ?: "Synced to Firebase"
+                        } else {
+                          userEmail ?: "Syncing with Firebase..."
+                        },
+                style = MaterialTheme.typography.bodySmall,
+                color = GraySecondary,
+            )
+          }
+        }
+        TextButton(
+            onClick = {
+              onDismiss()
+              onSignOut()
+            },
+            modifier = Modifier.testTag("sign_out_button"),
+        ) {
+          Icon(
+              imageVector = Icons.AutoMirrored.Rounded.Logout,
+              contentDescription = "Sign out",
+              tint = SilverText,
+              modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Sign Out", color = WhiteGlow)
+        }
+      }
+
+      // Gemini AI FX Preset Director
+      Column(
+          modifier =
+              Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(CharcoalCard)
+                  .border(1.dp, GraphiteBorder, RoundedCornerShape(18.dp))
+                  .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = null,
+              tint = WhiteGlow,
+              modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+              text = "Gemini FX Director",
+              style = MaterialTheme.typography.titleMedium,
+              color = WhiteGlow,
+          )
+        }
+        OutlinedTextField(
+            value = vibePrompt,
+            onValueChange = { vibePrompt = it },
+            placeholder = {
+              Text("Describe mood or let Gemini match this track...", color = GrayMuted)
+            },
+            singleLine = true,
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = WhiteGlow.copy(alpha = 0.6f),
+                    unfocusedBorderColor = GraphiteBorder,
+                    focusedTextColor = WhiteGlow,
+                    unfocusedTextColor = SilverText,
+                    cursorColor = WhiteGlow,
+                ),
+            modifier = Modifier.fillMaxWidth().testTag("ai_fx_vibe_input"),
+        )
+        val isFxBusy = aiFxState is AiTaskState.Loading
+        Button(
+            onClick = { onGenerateAiFxPreset(vibePrompt) },
+            enabled = !isFxBusy,
+            shape = RoundedCornerShape(14.dp),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = WhiteGlow,
+                    contentColor = PureBlack,
+                ),
+            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("ai_fx_apply_button"),
+        ) {
+          if (isFxBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = PureBlack,
+                strokeWidth = 2.dp,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Tuning FX with Gemini...")
+          } else {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Auto-Tune FX to Song")
+          }
+        }
+        when (aiFxState) {
+          is AiTaskState.Success ->
+              Text(
+                  text = aiFxState.data.summary,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = SilverText,
+              )
+          is AiTaskState.Error ->
+              Text(
+                  text = aiFxState.message,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = SilverText,
+              )
+          else -> Unit
         }
       }
 

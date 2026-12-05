@@ -112,8 +112,15 @@ enum class MinimalMenuTab {
 }
 
 @Composable
-fun LyriPulseApp(viewModel: LyriPulseViewModel) {
+fun LyriPulseApp(
+    viewModel: LyriPulseViewModel,
+    userDisplayName: String? = null,
+    userEmail: String? = null,
+    onSignOut: () -> Unit = {},
+) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val aiLyricsState by viewModel.aiLyricsState.collectAsStateWithLifecycle()
+  val aiFxState by viewModel.aiFxState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -388,7 +395,7 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
         }
 
         // Feedback Snackbar
-        val activeError = uiState.playback.errorMessage
+        val activeError = uiState.playback.errorMessage ?: uiState.cloudSyncError
         val activeToast = uiState.statusToast
         if (activeError != null || activeToast != null) {
           Snackbar(
@@ -400,7 +407,12 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
               contentColor = WhiteGlow,
               action = {
                 if (activeError != null) {
-                  TextButton(onClick = viewModel::clearPlaybackError) {
+                  TextButton(
+                      onClick = {
+                        viewModel.clearPlaybackError()
+                        viewModel.clearCloudSyncError()
+                      },
+                  ) {
                     Text("Dismiss", color = WhiteGlow)
                   }
                 }
@@ -419,12 +431,21 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
               canDrawOverlays = uiState.canDrawOverlays,
               isLiveFftActive = uiState.beatFrame.isLiveFft,
               effectiveBpm = uiState.beatFrame.effectiveBpm,
+              userDisplayName = userDisplayName,
+              userEmail = userEmail,
+              isCloudSynced = uiState.isCloudSynced,
+              cloudSyncError = uiState.cloudSyncError,
+              aiFxState = aiFxState,
+              onGenerateAiFxPreset = { vibe ->
+                viewModel.applyAiFxPreset(currentTrack, uiState.beatFrame.effectiveBpm, vibe)
+              },
               onUpdateConfig = viewModel::updateConfig,
               onToggleOverlay = handleOverlayToggle,
               onRequestOverlayPermission = requestOverlayPermissionFlow,
               onRequestRecordPermission = {
                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
               },
+              onSignOut = onSignOut,
               onDismiss = { showConfigSheet = false },
           )
         }
@@ -437,19 +458,34 @@ fun LyriPulseApp(viewModel: LyriPulseViewModel) {
               isPlaying = uiState.playback.isPlaying,
               positionMs = uiState.playback.positionMs,
               stageColors = stageColors,
+              aiLyricsState = aiLyricsState,
               onTogglePlayPause = viewModel::togglePlayPause,
               onSeekTo = viewModel::seekTo,
               onImportLyricsFile = {
                 pendingLyricsTargetTrackId = editTrack.id
                 pickLyricsLauncher.launch(arrayOf("text/*", "application/octet-stream"))
               },
+              onGenerateAiLyrics = { note, translateMode ->
+                viewModel.generateAiLyrics(
+                    track = editTrack,
+                    durationMs =
+                        if (editTrack.durationMs > 0L) editTrack.durationMs
+                        else effectiveDurationMs,
+                    promptNote = note,
+                    translateMode = translateMode,
+                )
+              },
+              onResetAiState = viewModel::resetAiLyricsState,
               onSaveLyricsAndBpm = { raw, bpm ->
                 viewModel.updateTrackLyricsAndBpm(editTrack.id, raw, bpm)
               },
               onSaveTappedLyrics = { lines, bpm ->
                 viewModel.applyTappedSyncedLyrics(editTrack.id, lines, bpm)
               },
-              onDismiss = { editingLyricsTrackIndex = null },
+              onDismiss = {
+                viewModel.resetAiLyricsState()
+                editingLyricsTrackIndex = null
+              },
           )
         }
       }
