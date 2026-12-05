@@ -89,7 +89,7 @@ jobs:
       - name: Publish APK to GitHub Releases
         if: github.event_name != 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
