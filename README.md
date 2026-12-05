@@ -2,14 +2,25 @@
 
 Minimal pure-black and dark-gray Android music player with white-glow beat-synced floating lyrics, multi-file audio importing, and a universal tap-through **Display Over Apps** top-banner overlay.
 
-## Download APK from GitHub
+## Get the APK
 
-Every push to any branch, any tag, or published GitHub Release automatically builds and attaches `LyriPulse-android.apk`:
+### Option 1: GitHub Releases & Actions Artifact
+Every push to any branch, any tag, or published GitHub Release builds `LyriPulse-android.apk`:
 
-1. Open the **Releases** section on the right side of this GitHub repository and download **`LyriPulse-android.apk`** from the **latest** release (or your tagged release).
-2. Alternatively, open the **Actions** tab, select the latest **Build & Publish Android APK** run, and download the **`LyriPulse-APK`** artifact.
+1. Open the **Releases** section of your GitHub repository and download **`LyriPulse-android.apk`** from the **latest** release (or your tagged release).
+2. If your repo restricts release creation, open the **Actions** tab, click the latest **Build & Publish Android APK** workflow run, and download **`LyriPulse-APK`** under **Artifacts**.
 
-> If you pushed this project from AI Studio, GitHub Actions starts building the APK automatically within seconds of pushing. Make sure **Settings → Actions → General → Workflow permissions** allows **Read and write permissions** if releases are blocked by repo policy.
+> Make sure **Settings → Actions → General → Workflow permissions** is set to **Read and write permissions** so GitHub Actions can attach APKs to Releases. Also note that pushing `.github/workflows/` from third-party integrations requires GitHub `workflow` permission—if the **Actions** tab shows no workflow, export the ZIP or push via Git CLI.
+
+### Option 2: Generate APK in Google AI Studio
+Open the **Settings** menu in Google AI Studio and select **Generate APK / AAB** to download a ready-to-install APK directly without GitHub.
+
+### Option 3: Build Locally in One Command
+Export the project ZIP (or clone from GitHub) with JDK 21 + Android SDK installed, then run:
+- **macOS / Linux:** `chmod +x build-apk.sh && ./build-apk.sh`
+- **Windows:** `build-apk.bat`
+
+Your installable APK will be saved to `dist/LyriPulse-android.apk`.
 
 ## Features
 
